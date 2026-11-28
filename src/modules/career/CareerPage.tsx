@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -7,6 +7,7 @@ import {
   Link2,
   Loader2,
   Plug,
+  RefreshCw,
   Save,
   ShieldAlert,
   Sparkles,
@@ -23,6 +24,8 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
   const {
     data,
     activeCvVersions,
+    primaryCv,
+    activeAtsKeywords,
     googleConnection,
     isSyncing,
     syncNotice,
@@ -34,21 +37,20 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     updateCvVersion,
     deleteCvVersion,
     updateCareerProfile,
-    scanCvFileForAts,
-    scanCvTextForAts,
+    rescanCvFromDrive,
     toggleAtsKeyword
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoScannedRef = useRef<Set<string>>(new Set());
 
   const [uploadLabel, setUploadLabel] = useState('');
   const [uploadFocus, setUploadFocus] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [atsWarning, setAtsWarning] = useState<string | null>(null);
-  const [scanningAts, setScanningAts] = useState(false);
+  const [rescanningCvId, setRescanningCvId] = useState<string | null>(null);
 
-  const [cvPasteText, setCvPasteText] = useState(data.careerProfile.cvRawText || '');
   const [driveLinkInput, setDriveLinkInput] = useState('');
   const [driveLinkLabel, setDriveLinkLabel] = useState('');
   const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
@@ -58,26 +60,30 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
   const [profile, setProfile] = useState(data.careerProfile);
   const [profileSaved, setProfileSaved] = useState(false);
 
-  const handleFileChange = async (file: File | null) => {
-    setSelectedFile(file);
-    setAtsWarning(null);
-    if (!file) return;
-    if (!uploadLabel) {
-      setUploadLabel(file.name.replace(/\.[^.]+$/, ''));
+  // Automatically scan Default / Primary CV from Google Drive if uploaded earlier without ATS keywords
+  useEffect(() => {
+    if (
+      primaryCv &&
+      primaryCv.driveFileId &&
+      googleConnection.connected &&
+      (!primaryCv.atsKeywords || primaryCv.atsKeywords.length === 0) &&
+      !autoScannedRef.current.has(primaryCv.id)
+    ) {
+      autoScannedRef.current.add(primaryCv.id);
+      setRescanningCvId(primaryCv.id);
+      setAtsWarning(null);
+      rescanCvFromDrive(primaryCv.id)
+        .then((res) => {
+          if (res.warning) setAtsWarning(res.warning);
+        })
+        .finally(() => setRescanningCvId(null));
     }
-    setScanningAts(true);
-    try {
-      const res = await scanCvFileForAts(file);
-      if (res.text) setCvPasteText(res.text);
-      if (res.warning) setAtsWarning(res.warning);
-    } finally {
-      setScanningAts(false);
-    }
-  };
+  }, [primaryCv, googleConnection.connected, rescanCvFromDrive]);
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) return;
+    setAtsWarning(null);
     await uploadCvToDrive(
       selectedFile,
       uploadLabel || selectedFile.name.replace(/\.[^.]+$/, ''),
@@ -89,16 +95,21 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleScanPastedCv = () => {
-    if (!cvPasteText.trim()) return;
+  const handleRescanCv = async (cvId: string) => {
+    setRescanningCvId(cvId);
     setAtsWarning(null);
-    scanCvTextForAts(cvPasteText);
+    try {
+      const res = await rescanCvFromDrive(cvId);
+      if (res.warning) setAtsWarning(res.warning);
+    } finally {
+      setRescanningCvId(null);
+    }
   };
 
-  const handleLinkSubmit = (e: React.FormEvent) => {
+  const handleLinkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!driveLinkInput.trim()) return;
-    linkDriveCv(driveLinkInput.trim(), driveLinkLabel.trim() || 'Google Drive CV');
+    await linkDriveCv(driveLinkInput.trim(), driveLinkLabel.trim() || 'Google Drive CV');
     setDriveLinkInput('');
     setDriveLinkLabel('');
   };
@@ -128,20 +139,19 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     setTimeout(() => setProfileSaved(false), 2500);
   };
 
-  const atsKeywords = data.careerProfile.atsKeywords ?? [];
-  const selectedKeywords = atsKeywords.filter((k) => k.selected);
+  const selectedKeywords = activeAtsKeywords.filter((k) => k.selected);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            {isZh ? '個人職涯、CV 與 ATS 20 關鍵詞' : 'My Career, CV & ATS 20 Keywords'}
+            {isZh ? '個人職涯與 CV 管理' : 'My Career & CV Registry'}
           </h1>
           <p className="text-sm text-slate-500">
             {isZh
-              ? '上傳 CV 後即時進行 Zero-Custody ATS 掃描，自動提取最多 20 個關鍵詞並連動 LinkedIn 爬蟲與 Fit 評分。'
-              : 'Upload your CV to extract up to 20 ATS keywords locally and drive LinkedIn crawling & 0-100 ATS Fit scoring.'}
+              ? '預設展示主履歷 (Default CV) 自動識別的 20 個 ATS 關鍵詞，所有上傳或匯入的 CV 均自動完成 ATS 分析。'
+              : 'Displays Top 20 ATS keywords extracted directly from your Default CV. Every uploaded or Drive-imported CV is scanned automatically.'}
           </p>
         </div>
         {!googleConnection.connected && (
@@ -172,6 +182,114 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         </div>
       )}
 
+      {/* Default CV ATS Top 20 Keywords Hero Panel */}
+      <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {isZh
+                    ? `主履歷 ATS 識別關鍵詞（${activeAtsKeywords.length} / 20）`
+                    : `Default CV ATS Keywords (${activeAtsKeywords.length} / 20)`}
+                </h2>
+                {primaryCv && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                    <Star className="h-3 w-3" />
+                    {primaryCv.id} · {primaryCv.label}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {isZh
+                  ? '直接從主履歷檔案自動識別（無需人手輸入）。切換下方主履歷會自動切換對應的 ATS 關鍵詞；點擊標籤可微調 LinkedIn 爬蟲預設詞。'
+                  : 'Automatically extracted from your Default CV (no manual entry). Switching Default CV updates these keywords automatically.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {primaryCv?.driveFileId && googleConnection.connected && (
+              <button
+                type="button"
+                disabled={rescanningCvId === primaryCv.id}
+                onClick={() => handleRescanCv(primaryCv.id)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${rescanningCvId === primaryCv.id ? 'animate-spin' : ''}`}
+                />
+                <span>{isZh ? '重新識別' : 'Rescan'}</span>
+              </button>
+            )}
+            {activeAtsKeywords.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigate('opportunities')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+              >
+                <span>
+                  {isZh
+                    ? `用已選 ${selectedKeywords.length} 詞去爬 LinkedIn →`
+                    : `Crawl LinkedIn (${selectedKeywords.length}) →`}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {rescanningCvId && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>
+              {isZh
+                ? '正在從 Google Drive 讀取主履歷並自動識別 20 個 ATS 關鍵詞...'
+                : 'Reading Default CV from Google Drive and extracting Top 20 ATS keywords...'}
+            </span>
+          </div>
+        )}
+
+        {atsWarning && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {atsWarning}
+          </div>
+        )}
+
+        {!rescanningCvId && activeAtsKeywords.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {activeAtsKeywords.map((kw, index) => (
+              <button
+                key={kw.term}
+                type="button"
+                onClick={() => toggleAtsKeyword(kw.term)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  kw.selected
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <span className="font-mono text-[10px] opacity-60">#{index + 1}</span>
+                <span>{kw.term}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!rescanningCvId && activeAtsKeywords.length === 0 && (
+          <div className="mt-4 rounded-lg bg-slate-50 px-3.5 py-3 text-xs text-slate-500">
+            {primaryCv
+              ? isZh
+                ? '此主履歷尚未完成 ATS 識別（若為圖片掃描 PDF，建議改上傳文字版 PDF 或 DOCX），可點擊上方「重新識別」。'
+                : 'No readable text extracted from this Default CV yet. Upload a text-based PDF/DOCX or click Rescan.'
+              : isZh
+                ? '請在下方上傳你的第一份 CV（PDF / DOCX）或從 Google Drive 匯入，系統會自動設為主履歷並提取 20 個 ATS 關鍵詞。'
+                : 'Upload your first CV (PDF / DOCX) or import from Google Drive below to automatically extract your Top 20 ATS keywords.'}
+          </div>
+        )}
+      </div>
+
       {/* Upload & Import CV */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <form
@@ -184,12 +302,12 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                {isZh ? '1. 上傳 CV（自動 ATS 掃描 20 關鍵詞）' : '1. Upload CV (Auto ATS 20-Keyword Scan)'}
+                {isZh ? '上傳新 CV 至 Google Drive' : 'Upload New CV to Google Drive'}
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '選擇 PDF / DOCX / TXT 即自動於瀏覽器本機提取 ATS 關鍵詞；連 Google 後可同步存進 Drive。'
-                  : 'Selecting a PDF / DOCX / TXT immediately extracts ATS keywords locally and optionally uploads to Google Drive.'}
+                  ? '上傳 PDF / DOCX 後自動存到你的 Drive 並完成 ATS 20 詞分析。'
+                  : 'Uploads PDF / DOCX to your Google Drive and automatically extracts 20 ATS keywords.'}
               </p>
             </div>
           </div>
@@ -198,35 +316,31 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.doc,.docx,.txt,.md,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-              onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-              className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-600 file:px-3 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-indigo-700"
+              accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+              disabled={!googleConnection.connected || isSyncing}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                setSelectedFile(f);
+                if (f && !uploadLabel) setUploadLabel(f.name.replace(/\.[^.]+$/, ''));
+              }}
+              className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-600 file:px-3 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-indigo-700 disabled:opacity-50"
             />
-            {scanningAts && (
-              <div className="flex items-center gap-2 text-xs text-indigo-600">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>{isZh ? '正在於本機掃描 CV 並提取 ATS 20 關鍵詞...' : 'Scanning CV locally for Top 20 ATS keywords...'}</span>
-              </div>
-            )}
-            {atsWarning && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                {atsWarning}
-              </div>
-            )}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 type="text"
                 value={uploadLabel}
                 onChange={(e) => setUploadLabel(e.target.value)}
+                disabled={!googleConnection.connected || isSyncing}
                 placeholder={isZh ? '版本名稱（例：Tech Risk v2）' : 'Version label (e.g. Tech Risk v2)'}
-                className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
               />
               <input
                 type="text"
                 value={uploadFocus}
                 onChange={(e) => setUploadFocus(e.target.value)}
+                disabled={!googleConnection.connected || isSyncing}
                 placeholder={isZh ? '適用方向（選填，例：銀行 2LoD）' : 'Target focus (optional)'}
-                className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
               />
             </div>
             <button
@@ -235,15 +349,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
             >
               {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              <span>
-                {googleConnection.connected
-                  ? isZh
-                    ? '上傳檔案至 Google Drive 並登錄版本'
-                    : 'Upload to Google Drive & Register CV'
-                  : isZh
-                    ? '連接 Google 後即可上傳檔案至 Drive'
-                    : 'Connect Google to Upload to Drive'}
-              </span>
+              <span>{isZh ? '上傳至 Drive 並自動識別 ATS' : 'Upload to Drive & Extract ATS'}</span>
             </button>
           </div>
         </form>
@@ -256,12 +362,12 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  {isZh ? '2. 從 Google Drive 拉取 / 掛接現有 CV' : '2. Pull or Link Existing Google Drive CV'}
+                  {isZh ? '從 Google Drive 匯入現有 CV' : 'Import Existing CV from Google Drive'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {isZh
-                    ? '貼上 Drive 檔案網址，或掃描 Career OS 已存取的雲端履歷檔。'
-                    : 'Paste a Drive file link or scan CVs accessible in your Google Drive.'}
+                    ? '掃描 Drive 檔案一鍵匯入並自動進行 ATS 分析，或貼上 Drive 連結。'
+                    : 'Scan your Google Drive to import & auto-scan CVs, or paste a Drive link.'}
                 </p>
               </div>
             </div>
@@ -295,7 +401,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               />
               <button
                 type="submit"
-                disabled={!driveLinkInput.trim()}
+                disabled={!driveLinkInput.trim() || isSyncing}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
               >
                 <Link2 className="h-3.5 w-3.5" />
@@ -327,10 +433,11 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                     ) : (
                       <button
                         type="button"
+                        disabled={isSyncing}
                         onClick={() => importDriveCvFile(file)}
                         className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-700"
                       >
-                        {isZh ? '+ 匯入' : '+ Import'}
+                        {isZh ? '+ 匯入並掃描' : '+ Import & Scan'}
                       </button>
                     )}
                   </div>
@@ -341,96 +448,6 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         </div>
       </div>
 
-      {/* ATS Top 20 Keywords Panel */}
-      <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                {isZh
-                  ? `ATS 自動提取關鍵詞（${atsKeywords.length} / 20）`
-                  : `ATS Extracted Keywords (${atsKeywords.length} / 20)`}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {isZh
-                  ? '僅從你的實際 CV 內容提取，絕不虛構技能。點擊標籤可勾選／取消作為 LinkedIn 爬蟲預設關鍵詞。'
-                  : 'Extracted strictly from your CV text with zero fabrication. Click chips to toggle LinkedIn crawler keywords.'}
-              </p>
-            </div>
-          </div>
-          {atsKeywords.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onNavigate('opportunities')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
-            >
-              <span>
-                {isZh
-                  ? `用已選 ${selectedKeywords.length} 個詞去爬 LinkedIn →`
-                  : `Crawl LinkedIn with ${selectedKeywords.length} Keywords →`}
-              </span>
-            </button>
-          )}
-        </div>
-
-        {atsKeywords.length > 0 ? (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {atsKeywords.map((kw, index) => (
-              <button
-                key={kw.term}
-                type="button"
-                onClick={() => toggleAtsKeyword(kw.term)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                  kw.selected
-                    ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
-                }`}
-              >
-                <span className="font-mono text-[10px] opacity-60">#{index + 1}</span>
-                <span>{kw.term}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="mt-3 rounded-lg bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
-            {isZh
-              ? '尚未偵測到 ATS 關鍵詞：請於上方選擇 PDF/DOCX/TXT 履歷檔，或直接於下方貼上 CV 文字按「掃描 20 個關鍵詞」。'
-              : 'No ATS keywords yet. Select a CV file above or paste your CV text below to extract your Top 20 ATS keywords.'}
-          </div>
-        )}
-
-        <div className="mt-4 border-t border-slate-100 pt-3">
-          <label className="mb-1.5 block text-xs font-medium text-slate-700">
-            {isZh ? 'CV 純文字檢視 / 貼上補充（若 PDF 為掃描圖片檔可貼於此）' : 'CV Text Preview / Manual Paste (for scanned PDFs)'}
-          </label>
-          <textarea
-            rows={4}
-            value={cvPasteText}
-            onChange={(e) => setCvPasteText(e.target.value)}
-            placeholder={
-              isZh
-                ? '貼上你的 CV 內容（支援中英文），再按「執行 ATS 20 關鍵詞掃描」...'
-                : 'Paste your CV content here and click Run ATS 20-Keyword Scan...'
-            }
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-          />
-          <div className="mt-2 flex justify-end">
-            <button
-              type="button"
-              disabled={!cvPasteText.trim()}
-              onClick={handleScanPastedCv}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{isZh ? '執行 ATS 20 關鍵詞掃描' : 'Run ATS 20-Keyword Scan'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* CV Registry List */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
@@ -438,7 +455,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             {isZh ? `我的 CV 版本庫 (${activeCvVersions.length})` : `My CV Versions (${activeCvVersions.length})`}
           </h2>
           <span className="text-xs text-slate-400">
-            {isZh ? '可在「正式申請」直接選擇對應版本' : 'Selectable in Applications'}
+            {isZh ? '每份 CV 獨立保存 ATS 關鍵詞，主履歷會自動套用至全站' : 'Each CV stores its own ATS keywords; Default CV drives LinkedIn search'}
           </span>
         </div>
 
@@ -447,77 +464,112 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             title={isZh ? '尚未登錄任何 CV' : 'No CV versions yet'}
             description={
               isZh
-                ? '使用上方表單上傳 PDF / DOCX 到 Google Drive，或貼上現有 Google Drive 連結。'
-                : 'Upload a PDF / DOCX to Google Drive above, or link an existing Drive file.'
+                ? '使用上方表單上傳 PDF / DOCX 到 Google Drive，或從 Drive 匯入。'
+                : 'Upload a PDF / DOCX to Google Drive above, or import from Drive.'
             }
           />
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {activeCvVersions.map((cv) => (
-              <div
-                key={cv.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] font-semibold text-indigo-600">
-                      {cv.id}
-                    </span>
-                    {cv.isPrimary && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        <Star className="h-3 w-3" />
-                        {isZh ? '主履歷' : 'Primary'}
+            {activeCvVersions.map((cv) => {
+              const kwCount = cv.atsKeywords?.length ?? cv.extractedKeywords?.length ?? 0;
+              return (
+                <div
+                  key={cv.id}
+                  className={`flex flex-col justify-between rounded-xl border p-4 ${
+                    cv.isPrimary
+                      ? 'border-indigo-300 bg-indigo-50/30'
+                      : 'border-slate-200 bg-slate-50/50'
+                  }`}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-indigo-600">
+                        {cv.id}
                       </span>
-                    )}
-                  </div>
-                  <h3 className="mt-0.5 truncate text-sm font-semibold text-slate-900">
-                    {cv.label}
-                  </h3>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                    <FileText className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{cv.fileName}</span>
-                  </div>
-                  {cv.targetFocus && (
-                    <div className="mt-2 inline-block rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
-                      {cv.targetFocus}
+                      {cv.isPrimary && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          <Star className="h-3 w-3" />
+                          {isZh ? '主履歷 (Default)' : 'Default CV'}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          kwCount > 0
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {kwCount > 0
+                          ? isZh
+                            ? `ATS ${kwCount} 詞`
+                            : `ATS ${kwCount} keywords`
+                          : isZh
+                            ? '待掃描 ATS'
+                            : 'Pending ATS'}
+                      </span>
                     </div>
-                  )}
-                </div>
-
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5">
-                  <div className="flex items-center gap-2">
-                    {cv.driveUrl && (
-                      <a
-                        href={cv.driveUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
-                      >
-                        <span>{isZh ? '在 Drive 開啟' : 'Open in Drive'}</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                    {!cv.isPrimary && (
-                      <button
-                        type="button"
-                        onClick={() => updateCvVersion(cv.id, { isPrimary: true })}
-                        className="text-xs text-slate-500 hover:text-amber-700"
-                      >
-                        {isZh ? '設為主履歷' : 'Set Primary'}
-                      </button>
+                    <h3 className="mt-1 truncate text-sm font-semibold text-slate-900">
+                      {cv.label}
+                    </h3>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{cv.fileName}</span>
+                    </div>
+                    {cv.targetFocus && (
+                      <div className="mt-2 inline-block rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                        {cv.targetFocus}
+                      </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => deleteCvVersion(cv.id)}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    title={isZh ? '刪除' : 'Delete'}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {cv.driveUrl && (
+                        <a
+                          href={cv.driveUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
+                        >
+                          <span>{isZh ? '開啟 Drive' : 'Drive'}</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {cv.driveFileId && googleConnection.connected && (
+                        <button
+                          type="button"
+                          disabled={rescanningCvId === cv.id}
+                          onClick={() => handleRescanCv(cv.id)}
+                          className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-indigo-700"
+                        >
+                          <RefreshCw
+                            className={`h-3 w-3 ${rescanningCvId === cv.id ? 'animate-spin' : ''}`}
+                          />
+                          <span>{isZh ? '掃描 ATS' : 'Scan ATS'}</span>
+                        </button>
+                      )}
+                      {!cv.isPrimary && (
+                        <button
+                          type="button"
+                          onClick={() => updateCvVersion(cv.id, { isPrimary: true })}
+                          className="text-xs font-medium text-amber-700 hover:underline"
+                        >
+                          {isZh ? '設為主履歷' : 'Set Default'}
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteCvVersion(cv.id)}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title={isZh ? '刪除' : 'Delete'}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -539,7 +591,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               <p className="text-xs text-slate-500">
                 {isZh
                   ? '逐職位套用薪酬／年假門檻及排除條件，不誤殺整類公司。'
-                  : 'Applied per job during ATS Fit scoring and LinkedIn crawling without blanket company-type bans.'}
+                  : 'Applied per job during ATS Fit scoring without blanket company-type bans.'}
               </p>
             </div>
           </div>

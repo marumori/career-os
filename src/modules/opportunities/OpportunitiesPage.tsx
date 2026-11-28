@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -37,6 +37,7 @@ export const OpportunitiesPage: React.FC = () => {
     data,
     activeOpportunities,
     activeApplications,
+    activeAtsKeywords,
     isSyncing,
     createOpportunity,
     updateOpportunity,
@@ -46,7 +47,7 @@ export const OpportunitiesPage: React.FC = () => {
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
-  const atsKeywords = data.careerProfile.atsKeywords ?? [];
+  const atsKeywords = activeAtsKeywords;
   const defaultCrawlerQuery =
     atsKeywords.filter((k) => k.selected).slice(0, 2).map((k) => k.term).join(' ') ||
     data.careerProfile.targetRoles ||
@@ -61,13 +62,20 @@ export const OpportunitiesPage: React.FC = () => {
   const [liLocation, setLiLocation] = useState(
     data.careerProfile.preferredLocation || 'Hong Kong'
   );
-  const [liTimeRange, setLiTimeRange] = useState('r1209600'); // Past 14 days default
+  const [liTimeRange, setLiTimeRange] = useState('r1209600');
   const [liLoading, setLiLoading] = useState(false);
   const [liJobs, setLiJobs] = useState<LinkedInJobListing[]>([]);
   const [liError, setLiError] = useState<string | null>(null);
+  const [liNotice, setLiNotice] = useState<string | null>(null);
   const [liSearchUrl, setLiSearchUrl] = useState<string | null>(null);
   const [liHasSearched, setLiHasSearched] = useState(false);
   const [savedThisSession, setSavedThisSession] = useState(0);
+
+  useEffect(() => {
+    if (defaultCrawlerQuery && liKeywords === 'Technology Risk' && defaultCrawlerQuery !== 'Technology Risk') {
+      setLiKeywords(defaultCrawlerQuery);
+    }
+  }, [defaultCrawlerQuery, liKeywords]);
 
   const [form, setForm] = useState({
     company: '',
@@ -108,18 +116,25 @@ export const OpportunitiesPage: React.FC = () => {
   }, [activeOpportunities, activeApplications]);
 
   const evaluatedJobs = useMemo(() => {
+    const effectiveProfile = { ...data.careerProfile, atsKeywords };
     return liJobs
       .map((job) => ({
         job,
-        fit: evaluateJobAtsFit(job, data.careerProfile)
+        fit: evaluateJobAtsFit(job, effectiveProfile)
       }))
       .sort((a, b) => b.fit.score - a.fit.score);
-  }, [liJobs, data.careerProfile]);
+  }, [liJobs, data.careerProfile, atsKeywords]);
 
   const priorityCount = useMemo(
     () => evaluatedJobs.filter((item) => item.fit.tier === 'priority').length,
     [evaluatedJobs]
   );
+
+  const bookmarkletHref = useMemo(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const script = `(function(){var t=(document.querySelector('h1')||{}).innerText||'';var c=(document.querySelector('.job-details-jobs-unified-top-card__company-name, .topcard__org-name-link, a[href*="/company/"]')||{}).innerText||'';var l=(document.querySelector('.job-details-jobs-unified-top-card__bullet, .topcard__flavor--bullet')||{}).innerText||'Hong Kong';var d=((document.querySelector('#job-details, .description__text')||{}).innerText||'').slice(0,800);var m=location.href.match(/(?:view\\/|currentJobId=)(\\d+)/);var id=m?m[1]:'';if(!t){alert('Please open a LinkedIn job page first.');return;}var u='${origin}/?li_title='+encodeURIComponent(t.trim())+'&li_company='+encodeURIComponent((c||'LinkedIn Employer').trim())+'&li_location='+encodeURIComponent(l.trim())+'&li_url='+encodeURIComponent(location.href.split('?')[0])+'&li_id='+encodeURIComponent(id)+'&li_desc='+encodeURIComponent(d);window.open(u,'_blank');})();`;
+    return `javascript:${script}`;
+  }, []);
 
   const handleCrawlLinkedIn = async (e?: React.FormEvent, overrideKeyword?: string) => {
     if (e) e.preventDefault();
@@ -129,6 +144,7 @@ export const OpportunitiesPage: React.FC = () => {
 
     setLiLoading(true);
     setLiError(null);
+    setLiNotice(null);
     setLiHasSearched(true);
 
     try {
@@ -145,9 +161,11 @@ export const OpportunitiesPage: React.FC = () => {
         jobs?: LinkedInJobListing[];
         searchUrl?: string;
         message?: string;
+        notice?: string;
       };
 
       setLiSearchUrl(body.searchUrl ?? null);
+      if (body.notice) setLiNotice(body.notice);
       if (!body.ok) {
         setLiJobs([]);
         setLiError(body.message ?? 'Unable to fetch LinkedIn jobs right now.');
@@ -167,10 +185,10 @@ export const OpportunitiesPage: React.FC = () => {
       company: job.company,
       jobTitle: job.jobTitle,
       opportunityType: data.settings.opportunityTypes[0] ?? 'Permanent',
-      jobSource: 'LinkedIn',
+      jobSource: job.canonicalUrl.includes('linkedin.com') ? 'LinkedIn' : 'Other',
       location: job.location || liLocation || 'Hong Kong',
       salaryRange: job.salaryRange,
-      requisitionId: `LI-${job.jobId}`,
+      requisitionId: job.jobId.startsWith('REM-') ? job.jobId : `LI-${job.jobId}`,
       canonicalUrl: job.canonicalUrl,
       status: fit.tier === 'priority' ? 'Interested' : 'Evaluating',
       atsFitScore: fit.score,
@@ -186,11 +204,11 @@ export const OpportunitiesPage: React.FC = () => {
     await recordPatrolLog({
       runAtHk: formatHongKongTimestamp(),
       result: '不完整',
-      checked: `LinkedIn Public Jobs (${liKeywords}), Local Workspace / ATS Engine`,
+      checked: `Job Crawler (${liKeywords}), Local Workspace / ATS Engine`,
       notChecked:
         'Yahoo Mail / Gmail / WhatsApp Web / Michael Page / Randstad / Adecco (Web app cannot access private logged-in sessions)',
       changes: savedThisSession,
-      summary: `Crawled ${liJobs.length} LinkedIn jobs (${priorityCount} priority >=75 ATS Fit); saved ${savedThisSession} opportunities.`
+      summary: `Crawled ${liJobs.length} jobs (${priorityCount} priority >=75 ATS Fit); saved ${savedThisSession} opportunities.`
     });
   };
 
@@ -247,6 +265,18 @@ export const OpportunitiesPage: React.FC = () => {
   const handleConfirmApplied = (opp: Opportunity) => {
     if (!window.confirm(t.opportunities.convertConfirm)) return;
     const primaryCv = data.cvVersions.find((c) => !c.deletedAt && c.isPrimary);
+    const inferredChannel =
+      opp.jobSource === 'LinkedIn' || opp.jobSource === 'JobsDB'
+        ? 'Job Board'
+        : opp.jobSource === 'Recruiter Outreach'
+          ? 'Recruiter Referral'
+          : opp.jobSource === 'Referral'
+            ? 'Internal Referral'
+            : data.settings.applicationChannels[0] ?? 'Direct';
+    const inferredMethod =
+      opp.jobSource === 'LinkedIn'
+        ? 'LinkedIn Easy Apply'
+        : data.settings.applicationMethods[0] ?? 'Company Website';
     const createdApp = createApplication({
       linkedOpportunityId: opp.id,
       company: opp.company,
@@ -254,9 +284,10 @@ export const OpportunitiesPage: React.FC = () => {
       requisitionId: opp.requisitionId,
       status: data.settings.applicationStatuses[0] ?? 'Applied',
       appliedDate: new Date().toISOString().slice(0, 10),
-      applicationChannel: data.settings.applicationChannels[0] ?? 'Direct',
-      applicationMethod: data.settings.applicationMethods[0] ?? 'Company Website',
-      evidenceSource: data.settings.evidenceSources[0] ?? 'Manual Input',
+      applicationChannel: inferredChannel,
+      applicationMethod: inferredMethod,
+      evidenceSource:
+        opp.jobSource === 'LinkedIn' ? 'LinkedIn' : data.settings.evidenceSources[0] ?? 'Manual Input',
       cvVersionId: primaryCv?.id,
       notes: opp.notes
     });
@@ -327,8 +358,8 @@ export const OpportunitiesPage: React.FC = () => {
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '直接抓取 LinkedIn 近 14 日公開職缺，逐職位套用你的 CV 20 關鍵詞、門檻與排除規則，自動排序推薦（≥75 優先）。'
-                  : 'Crawls public LinkedIn jobs and scores each role 0-100 against your 20 ATS keywords, gates, and exclusions.'}
+                  ? '自動套用主履歷的 20 個 ATS 關鍵詞；點「加入職位機會」自動同步回 Dashboard 與 Google Sheet。'
+                  : 'Uses your Default CV ATS keywords automatically; saving any job auto-syncs to Dashboard & Google Sheet.'}
               </p>
             </div>
           </div>
@@ -339,17 +370,16 @@ export const OpportunitiesPage: React.FC = () => {
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
             >
-              <span>{isZh ? '在 LinkedIn 開啟搜尋' : 'Open on LinkedIn'}</span>
+              <span>{isZh ? '在本機瀏覽器開 LinkedIn' : 'Open on LinkedIn'}</span>
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
         </div>
 
-        {/* Clickable ATS Keywords from CV */}
         {atsKeywords.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-medium text-slate-400">
-              {isZh ? 'CV ATS 關鍵詞快選：' : 'CV ATS Keywords:'}
+              {isZh ? '主履歷 ATS 關鍵詞快選：' : 'Default CV ATS Keywords:'}
             </span>
             {atsKeywords.slice(0, 10).map((kw) => (
               <button
@@ -400,6 +430,45 @@ export const OpportunitiesPage: React.FC = () => {
           </button>
         </form>
 
+        {/* Zero-Retyping 1-Click LinkedIn Tab Bookmarklet */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+          <span>
+            {isZh
+              ? '本機 LinkedIn 分頁免重複填寫：把右側按鈕拖到瀏覽器書籤列，看到任何 LinkedIn 職缺點一下即自動打 ATS 分數並同步至 Dashboard + Google Sheet：'
+              : 'Zero-retyping from your LinkedIn tab: drag this button to your bookmarks bar and click on any LinkedIn job to auto-score & sync to Dashboard + Google Sheet:'}
+          </span>
+          <a
+            href={bookmarkletHref}
+            onClick={(e) => {
+              e.preventDefault();
+              window.alert(
+                isZh
+                  ? '請直接把這顆按鈕「拖曳」到瀏覽器的書籤列，之後在任何 LinkedIn 職缺頁點一下即可 1 秒匯入並自動同步至 Google Sheet！'
+                  : 'Drag this button onto your browser bookmarks bar, then click it on any LinkedIn job page to import in 1 click!'
+              );
+            }}
+            className="shrink-0 cursor-grab rounded-full bg-indigo-600 px-3 py-1 font-semibold text-white shadow-sm hover:bg-indigo-700"
+          >
+            {isZh ? '★ 存 LinkedIn 職缺到 Career OS' : '★ Save LinkedIn Job to Career OS'}
+          </a>
+        </div>
+
+        {liNotice && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+            <span>{liNotice}</span>
+            {liSearchUrl && (
+              <a
+                href={liSearchUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-indigo-700 underline"
+              >
+                {isZh ? '開啟 LinkedIn 搜尋' : 'Open LinkedIn Search'}
+              </a>
+            )}
+          </div>
+        )}
+
         {liError && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <span>{liError}</span>
@@ -421,8 +490,8 @@ export const OpportunitiesPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] font-medium text-slate-600">
                 {isZh
-                  ? `共抓取 ${evaluatedJobs.length} 筆 LinkedIn 職缺｜高匹配優先推薦 (≥75)：${priorityCount} 筆`
-                  : `Fetched ${evaluatedJobs.length} LinkedIn jobs | Priority (>=75 Fit): ${priorityCount}`}
+                  ? `共抓取 ${evaluatedJobs.length} 筆職缺｜高匹配優先推薦 (≥75)：${priorityCount} 筆`
+                  : `Fetched ${evaluatedJobs.length} jobs | Priority (>=75 Fit): ${priorityCount}`}
               </div>
               <button
                 type="button"
@@ -438,7 +507,8 @@ export const OpportunitiesPage: React.FC = () => {
             <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
               {evaluatedJobs.map(({ job, fit }) => {
                 const isSaved =
-                  savedJobKeys.has(`li-${job.jobId}`) ||
+                  savedJobKeys.has(`li-${job.jobId.toLowerCase()}`) ||
+                  savedJobKeys.has(job.jobId.toLowerCase()) ||
                   savedJobKeys.has(job.canonicalUrl.toLowerCase()) ||
                   savedJobKeys.has(`${job.company.toLowerCase()}::${job.jobTitle.toLowerCase()}`);
                 return (
@@ -506,7 +576,7 @@ export const OpportunitiesPage: React.FC = () => {
                           className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          <span>{isZh ? '加入職位機會' : 'Save Opportunity'}</span>
+                          <span>{isZh ? '加入並同步' : 'Save & Sync'}</span>
                         </button>
                       )}
                     </div>

@@ -100,6 +100,8 @@ export interface CvVersion {
   isPrimary: boolean;
   notes?: string;
   extractedKeywords?: string[];
+  atsKeywords?: AtsKeyword[];
+  atsScannedAt?: string;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;

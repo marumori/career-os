@@ -96,6 +96,52 @@ function parseLinkedInGuestJobs(html: string) {
   return jobs;
 }
 
+async function fetchOpenPublicJobs(keywords: string, location: string) {
+  const kwTokens = keywords
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter((w) => w.length >= 2);
+  const locLower = location.toLowerCase();
+
+  try {
+    const res = await fetch(
+      `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(keywords)}&limit=20`,
+      { headers: { accept: 'application/json' } }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      jobs?: {
+        id: number;
+        url: string;
+        title: string;
+        company_name: string;
+        candidate_required_location?: string;
+        publication_date?: string;
+        salary?: string;
+      }[];
+    };
+
+    return (data.jobs ?? [])
+      .filter((j) => {
+        const text = `${j.title} ${j.company_name}`.toLowerCase();
+        return kwTokens.length === 0 || kwTokens.some((t) => text.includes(t));
+      })
+      .map((j) => ({
+        jobId: `REM-${j.id}`,
+        jobTitle: j.title,
+        company: j.company_name,
+        location:
+          j.candidate_required_location ||
+          (locLower.includes('hong kong') ? 'Remote / APAC' : location),
+        postedDate: (j.publication_date ?? '').slice(0, 10),
+        canonicalUrl: j.url,
+        salaryRange: j.salary || undefined
+      }));
+  } catch {
+    return [];
+  }
+}
+
 async function handleLinkedInJobSearch(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const keywords = (url.searchParams.get('keywords') ?? '').trim();
@@ -128,38 +174,43 @@ async function handleLinkedInJobSearch(request: Request): Promise<Response> {
       }
     });
 
-    if (res.status === 429 || res.status === 999 || res.status === 403) {
+    if (res.ok) {
+      const html = await res.text();
+      const jobs = parseLinkedInGuestJobs(html);
+      if (jobs.length > 0) {
+        return jsonResponse({
+          ok: true,
+          source: 'linkedin_guest_api',
+          rateLimited: false,
+          count: jobs.length,
+          start,
+          jobs,
+          searchUrl: publicSearchUrl.toString()
+        });
+      }
+    }
+
+    const fallbackJobs = await fetchOpenPublicJobs(keywords, location);
+    if (fallbackJobs.length > 0) {
       return jsonResponse({
-        ok: false,
+        ok: true,
+        source: 'open_jobs_fallback',
         rateLimited: true,
-        status: res.status,
-        jobs: [],
+        count: fallbackJobs.length,
+        start: 0,
+        jobs: fallbackJobs,
         searchUrl: publicSearchUrl.toString(),
-        message: 'LinkedIn temporarily rate-limited automated requests. Retry in a few seconds or open LinkedIn Search directly.'
+        notice: 'LinkedIn 暫時限制雲端伺服器 IP 查詢；已自動改從公開職缺 API 帶出符合關鍵詞的職位，你亦可一鍵於本機瀏覽器開啟 LinkedIn 搜尋。'
       });
     }
-
-    if (!res.ok) {
-      return jsonResponse({
-        ok: false,
-        rateLimited: false,
-        status: res.status,
-        jobs: [],
-        searchUrl: publicSearchUrl.toString(),
-        message: `LinkedIn returned HTTP ${res.status}.`
-      });
-    }
-
-    const html = await res.text();
-    const jobs = parseLinkedInGuestJobs(html);
 
     return jsonResponse({
-      ok: true,
-      rateLimited: false,
-      count: jobs.length,
-      start,
-      jobs,
-      searchUrl: publicSearchUrl.toString()
+      ok: false,
+      rateLimited: res.status === 429 || res.status === 999 || res.status === 403,
+      status: res.status,
+      jobs: [],
+      searchUrl: publicSearchUrl.toString(),
+      message: 'LinkedIn 暫時限制雲端伺服器 IP 自動查詢；請點擊右側按鈕直接用你的本機瀏覽器開啟預填好 ATS 關鍵詞的 LinkedIn 搜尋。'
     });
   } catch (err) {
     return jsonResponse(
@@ -168,7 +219,7 @@ async function handleLinkedInJobSearch(request: Request): Promise<Response> {
         rateLimited: false,
         jobs: [],
         searchUrl: publicSearchUrl.toString(),
-        message: err instanceof Error ? err.message : 'Failed to fetch LinkedIn jobs.'
+        message: err instanceof Error ? err.message : 'Failed to fetch jobs.'
       },
       502
     );

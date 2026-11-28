@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionItem,
   Application,
@@ -17,7 +17,11 @@ import { DEFAULT_SETTINGS } from '../lib/config/defaults';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
 import { DEFAULT_CAREER_PROFILE, localWorkspace } from '../lib/storage/localWorkspace';
 import { appendAuditEvent } from '../lib/audit/auditService';
-import { extractTextFromCvFile, extractTop20AtsKeywords } from '../lib/ats/atsEngine';
+import {
+  evaluateJobAtsFit,
+  extractTextFromCvFile,
+  extractTop20AtsKeywords
+} from '../lib/ats/atsEngine';
 import {
   completeGoogleOAuthCallback,
   disconnectGoogleAccount,
@@ -34,6 +38,7 @@ import {
 } from '../lib/google/sheetsSync';
 import {
   createCareerDriveFolder,
+  downloadDriveFileForAts,
   DriveFileSummary,
   listDriveCvFiles,
   parseDriveFileId,
@@ -54,6 +59,8 @@ interface WorkspaceContextValue {
   activeApplications: Application[];
   activeActions: ActionItem[];
   activeCvVersions: CvVersion[];
+  primaryCv: CvVersion | null;
+  activeAtsKeywords: AtsKeyword[];
   overdueActionsCount: number;
   refresh: () => void;
   clearSyncNotice: () => void;
@@ -61,7 +68,7 @@ interface WorkspaceContextValue {
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
   updateCareerProfile: (patch: Partial<CareerProfile>) => void;
   scanCvFileForAts: (file: File) => Promise<{ text: string; keywords: AtsKeyword[]; warning?: string }>;
-  scanCvTextForAts: (cvText: string) => AtsKeyword[];
+  rescanCvFromDrive: (cvId: string) => Promise<{ count: number; warning?: string }>;
   toggleAtsKeyword: (term: string) => void;
   recordPatrolLog: (entry: PatrolLogEntry) => Promise<void>;
   createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
@@ -74,8 +81,8 @@ interface WorkspaceContextValue {
   updateAction: (id: string, patch: Partial<ActionItem>) => void;
   deleteAction: (id: string) => void;
   uploadCvToDrive: (file: File, label: string, targetFocus?: string, notes?: string) => Promise<void>;
-  linkDriveCv: (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => void;
-  importDriveCvFile: (file: DriveFileSummary, label?: string) => void;
+  linkDriveCv: (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => Promise<void>;
+  importDriveCvFile: (file: DriveFileSummary, label?: string) => Promise<void>;
   listDriveCvs: () => Promise<DriveFileSummary[]>;
   updateCvVersion: (id: string, patch: Partial<CvVersion>) => void;
   deleteCvVersion: (id: string) => void;
@@ -115,6 +122,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     readGoogleConnection()
   );
 
+  const autoPushTimerRef = useRef<number | null>(null);
+
   const load = useCallback((trigger: 'init' | 'refresh') => {
     setRefreshState('loading');
     setErrorMessage(null);
@@ -137,10 +146,34 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const scheduleAutoSheetSync = useCallback(() => {
+    const conn = readGoogleConnection();
+    if (!conn.connected || !conn.spreadsheetId) return;
+    if (autoPushTimerRef.current) {
+      window.clearTimeout(autoPushTimerRef.current);
+    }
+    autoPushTimerRef.current = window.setTimeout(() => {
+      const latestConn = readGoogleConnection();
+      if (!latestConn.connected || !latestConn.spreadsheetId) return;
+      const latestData = localWorkspace.loadAll('init');
+      pushWorkspaceToSheets(latestConn.spreadsheetId, latestData)
+        .then(() => {
+          setGoogleConnection(readGoogleConnection());
+        })
+        .catch(() => {
+          // Silent background retry next mutation
+        });
+    }, 1500);
+  }, []);
+
   useEffect(() => {
     load('init');
+    return () => {
+      if (autoPushTimerRef.current) window.clearTimeout(autoPushTimerRef.current);
+    };
   }, [load]);
 
+  // Handle OAuth callback AND 1-click LinkedIn Bookmarklet import (?li_title=...)
   useEffect(() => {
     let active = true;
     fetchOAuthConfig().then((cfg) => {
@@ -148,6 +181,76 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
 
     const url = new URL(window.location.href);
+
+    // 1) Bookmarklet 1-click LinkedIn job import
+    const liTitle = url.searchParams.get('li_title');
+    const liCompany = url.searchParams.get('li_company');
+    if (liTitle && liCompany) {
+      const liLocation = url.searchParams.get('li_location') || 'Hong Kong';
+      const liUrl = (url.searchParams.get('li_url') || '').split('?')[0];
+      const liId = url.searchParams.get('li_id') || '';
+      const liDesc = url.searchParams.get('li_desc') || '';
+
+      const current = localWorkspace.loadAll('init');
+      const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions[0];
+      const effectiveProfile: CareerProfile = {
+        ...current.careerProfile,
+        atsKeywords:
+          primary?.atsKeywords && primary.atsKeywords.length > 0
+            ? primary.atsKeywords
+            : current.careerProfile.atsKeywords
+      };
+
+      const isDup = current.opportunities.some(
+        (o) =>
+          !o.deletedAt &&
+          ((liId && o.requisitionId?.toLowerCase() === `li-${liId.toLowerCase()}`) ||
+            (liUrl && o.canonicalUrl?.split('?')[0].toLowerCase() === liUrl.toLowerCase()) ||
+            (o.company.toLowerCase() === liCompany.toLowerCase() &&
+              o.jobTitle.toLowerCase() === liTitle.toLowerCase()))
+      );
+
+      if (isDup) {
+        setSyncNotice(`Already in Opportunities (deduplicated): ${liTitle} @ ${liCompany}`);
+      } else {
+        const fit = evaluateJobAtsFit(
+          {
+            jobTitle: liTitle,
+            company: liCompany,
+            location: liLocation,
+            descriptionSnippet: liDesc
+          },
+          effectiveProfile
+        );
+        localWorkspace.createOpportunity({
+          company: liCompany,
+          jobTitle: liTitle,
+          opportunityType: current.settings.opportunityTypes[0] ?? 'Permanent',
+          jobSource: 'LinkedIn',
+          location: liLocation,
+          requisitionId: liId ? `LI-${liId}` : undefined,
+          canonicalUrl: liUrl || undefined,
+          status: fit.tier === 'priority' ? 'Interested' : 'Evaluating',
+          atsFitScore: fit.score,
+          atsMatchedKeywords: fit.matchedKeywords,
+          atsMissingKeywords: fit.missingKeywords,
+          atsBenchmarks: fit.benchmarkTags,
+          notes: `[已驗證：LinkedIn Tab] ATS Fit ${fit.score}/100 · ${fit.rationale}`
+        });
+        reloadSilently();
+        scheduleAutoSheetSync();
+        setSyncNotice(
+          `Saved "${liTitle} @ ${liCompany}" (ATS Fit ${fit.score}/100) to Dashboard & auto-syncing to Google Sheet.`
+        );
+      }
+
+      window.history.replaceState({}, '', '/');
+      return () => {
+        active = false;
+      };
+    }
+
+    // 2) Google OAuth PKCE callback + auto-provision Sheet
     const oauthCode = url.searchParams.get('code');
     const oauthState = url.searchParams.get('state');
     const oauthError = url.searchParams.get('error');
@@ -163,7 +266,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (oauthCode) {
       setIsSyncing(true);
       completeGoogleOAuthCallback(oauthCode, oauthState)
-        .then((conn) => {
+        .then(async (conn) => {
           if (!active) return;
           setGoogleConnection(conn);
           appendAuditEvent({
@@ -174,11 +277,29 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             dataSource: 'google_sheets',
             afterMetadata: { userEmail: conn.userEmail ?? 'unknown' }
           });
-          setSyncNotice(
-            conn.userEmail
-              ? `Connected Google account: ${conn.userEmail}`
-              : 'Connected Google account successfully.'
-          );
+
+          // Zero-friction automation: automatically find or create Career OS Google Sheet right after login
+          if (!conn.spreadsheetId) {
+            try {
+              const sheet = await findOrCreateCareerSpreadsheet('Career OS Workspace');
+              setGoogleConnection(readGoogleConnection());
+              setSyncNotice(
+                `Connected ${conn.userEmail ?? 'Google'} & auto-connected Google Sheet "${sheet.spreadsheetTitle}".`
+              );
+            } catch {
+              setSyncNotice(
+                conn.userEmail
+                  ? `Connected Google account: ${conn.userEmail}`
+                  : 'Connected Google account successfully.'
+              );
+            }
+          } else {
+            setSyncNotice(
+              conn.userEmail
+                ? `Connected Google account: ${conn.userEmail}`
+                : 'Connected Google account successfully.'
+            );
+          }
           reloadSilently();
         })
         .catch((err) => {
@@ -204,17 +325,21 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => {
       active = false;
     };
-  }, [reloadSilently]);
+  }, [reloadSilently, scheduleAutoSheetSync]);
 
-  const safeRun = useCallback((fn: () => void) => {
-    setErrorMessage(null);
-    try {
-      fn();
-      reloadSilently();
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Operation failed');
-    }
-  }, [reloadSilently]);
+  const safeRun = useCallback(
+    (fn: () => void, autoSync = false) => {
+      setErrorMessage(null);
+      try {
+        fn();
+        reloadSilently();
+        if (autoSync) scheduleAutoSheetSync();
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Operation failed');
+      }
+    },
+    [reloadSilently, scheduleAutoSheetSync]
+  );
 
   const runSyncAction = useCallback(
     async (fn: () => Promise<void>) => {
@@ -265,6 +390,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [data.cvVersions]
   );
 
+  const primaryCv = useMemo(
+    () => activeCvVersions.find((c) => c.isPrimary) ?? activeCvVersions[0] ?? null,
+    [activeCvVersions]
+  );
+
+  const activeAtsKeywords = useMemo(() => {
+    if (primaryCv?.atsKeywords && primaryCv.atsKeywords.length > 0) {
+      return primaryCv.atsKeywords;
+    }
+    return data.careerProfile.atsKeywords ?? [];
+  }, [primaryCv, data.careerProfile.atsKeywords]);
+
   const overdueActionsCount = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     return activeActions.filter(
@@ -272,21 +409,42 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ).length;
   }, [activeActions]);
 
-  const saveExtractedKeywords = useCallback(
-    (cvText: string, keywords: AtsKeyword[]) => {
-      const topSelected = keywords
-        .filter((k) => k.selected)
-        .slice(0, 3)
-        .map((k) => k.term)
-        .join(', ');
-      localWorkspace.updateCareerProfile({
-        cvRawText: cvText,
+  const syncProfileFromKeywords = useCallback((keywords: AtsKeyword[], cvText?: string) => {
+    const topSelected = keywords
+      .filter((k) => k.selected)
+      .slice(0, 3)
+      .map((k) => k.term)
+      .join(', ');
+    localWorkspace.updateCareerProfile({
+      ...(cvText !== undefined ? { cvRawText: cvText } : {}),
+      atsKeywords: keywords,
+      targetRoles: topSelected
+    });
+  }, []);
+
+  const rescanCvFromDriveInternal = useCallback(
+    async (cv: CvVersion): Promise<{ count: number; warning?: string }> => {
+      if (!cv.driveFileId) {
+        return { count: 0, warning: 'This CV is not stored in Google Drive.' };
+      }
+      const file = await downloadDriveFileForAts(cv.driveFileId, cv.mimeType, cv.fileName);
+      const { text, warning } = await extractTextFromCvFile(file);
+      const keywords = text ? extractTop20AtsKeywords(text) : [];
+      const scannedAt = new Date().toISOString();
+
+      localWorkspace.updateCvVersion(cv.id, {
         atsKeywords: keywords,
-        targetRoles: topSelected || data.careerProfile.targetRoles
+        extractedKeywords: keywords.map((k) => k.term),
+        atsScannedAt: scannedAt
       });
+
+      if (cv.isPrimary || activeCvVersions.length <= 1) {
+        syncProfileFromKeywords(keywords, text);
+      }
       reloadSilently();
+      return { count: keywords.length, warning };
     },
-    [data.careerProfile.targetRoles, reloadSilently]
+    [activeCvVersions.length, reloadSilently, syncProfileFromKeywords]
   );
 
   const value: WorkspaceContextValue = {
@@ -302,41 +460,54 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     activeApplications,
     activeActions,
     activeCvVersions,
+    primaryCv,
+    activeAtsKeywords,
     overdueActionsCount,
     refresh: () => load('refresh'),
     clearSyncNotice: () => setSyncNotice(null),
-    setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language })),
-    updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch)),
+    setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language }), true),
+    updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch), true),
     updateCareerProfile: (patch) => safeRun(() => localWorkspace.updateCareerProfile(patch)),
     scanCvFileForAts: async (file: File) => {
       const { text, warning } = await extractTextFromCvFile(file);
       const keywords = text ? extractTop20AtsKeywords(text) : [];
       if (keywords.length > 0) {
-        saveExtractedKeywords(text, keywords);
-        setSyncNotice(`ATS scan extracted ${keywords.length} keywords from "${file.name}".`);
+        syncProfileFromKeywords(keywords, text);
+        reloadSilently();
       }
       return { text, keywords, warning };
     },
-    scanCvTextForAts: (cvText: string) => {
-      const keywords = extractTop20AtsKeywords(cvText);
-      saveExtractedKeywords(cvText, keywords);
-      setSyncNotice(`ATS scan extracted ${keywords.length} keywords from CV text.`);
-      return keywords;
+    rescanCvFromDrive: async (cvId: string) => {
+      const target = activeCvVersions.find((c) => c.id === cvId);
+      if (!target) return { count: 0, warning: 'CV not found.' };
+      setErrorMessage(null);
+      setIsSyncing(true);
+      try {
+        const res = await rescanCvFromDriveInternal(target);
+        if (res.count > 0) {
+          setSyncNotice(`ATS scan identified ${res.count} keywords from "${target.label}".`);
+        }
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to scan CV from Google Drive.';
+        setErrorMessage(msg);
+        return { count: 0, warning: msg };
+      } finally {
+        setIsSyncing(false);
+      }
     },
     toggleAtsKeyword: (term: string) => {
       safeRun(() => {
-        const next = (data.careerProfile.atsKeywords ?? []).map((k) =>
+        const next = activeAtsKeywords.map((k) =>
           k.term === term ? { ...k, selected: !k.selected } : k
         );
-        const topSelected = next
-          .filter((k) => k.selected)
-          .slice(0, 3)
-          .map((k) => k.term)
-          .join(', ');
-        localWorkspace.updateCareerProfile({
-          atsKeywords: next,
-          targetRoles: topSelected
-        });
+        if (primaryCv) {
+          localWorkspace.updateCvVersion(primaryCv.id, {
+            atsKeywords: next,
+            extractedKeywords: next.map((k) => k.term)
+          });
+        }
+        syncProfileFromKeywords(next);
       });
     },
     recordPatrolLog: async (entry: PatrolLogEntry) => {
@@ -351,29 +522,32 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       });
     },
-    createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input)),
-    updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch)),
-    deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id)),
+    createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input), true),
+    updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch), true),
+    deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id), true),
     createApplication: (input) => {
       setErrorMessage(null);
       try {
         const created = localWorkspace.createApplication(input);
         reloadSilently();
+        scheduleAutoSheetSync();
         return created;
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to create application');
         return null;
       }
     },
-    updateApplication: (id, patch) => safeRun(() => localWorkspace.updateApplication(id, patch)),
-    deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id)),
-    createAction: (input) => safeRun(() => localWorkspace.createAction(input)),
-    updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch)),
-    deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id)),
+    updateApplication: (id, patch) => safeRun(() => localWorkspace.updateApplication(id, patch), true),
+    deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id), true),
+    createAction: (input) => safeRun(() => localWorkspace.createAction(input), true),
+    updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch), true),
+    deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id), true),
     uploadCvToDrive: async (file: File, label: string, targetFocus?: string, notes?: string) => {
       await runSyncAction(async () => {
+        const { text } = await extractTextFromCvFile(file);
+        const keywords = text ? extractTop20AtsKeywords(text) : [];
         const uploaded = await uploadCvFileToDrive(file);
-        const extracted = data.careerProfile.atsKeywords.map((k) => k.term);
+        const isFirst = activeCvVersions.length === 0;
         localWorkspace.createCvVersion({
           label: label.trim() || file.name,
           fileName: uploaded.name,
@@ -382,15 +556,24 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           driveFileId: uploaded.id,
           driveUrl: uploaded.webViewLink,
           targetFocus: targetFocus?.trim() || undefined,
-          isPrimary: activeCvVersions.length === 0,
+          isPrimary: isFirst,
           notes: notes?.trim() || undefined,
-          extractedKeywords: extracted.length > 0 ? extracted : undefined
+          extractedKeywords: keywords.map((k) => k.term),
+          atsKeywords: keywords,
+          atsScannedAt: new Date().toISOString()
         });
-        setSyncNotice(`Uploaded CV "${uploaded.name}" to your Google Drive (Career OS CVs).`);
+        if (isFirst && keywords.length > 0) {
+          syncProfileFromKeywords(keywords, text);
+        }
+        setSyncNotice(
+          keywords.length > 0
+            ? `Uploaded "${uploaded.name}" to Google Drive and extracted ${keywords.length} ATS keywords.`
+            : `Uploaded "${uploaded.name}" to Google Drive (Career OS CVs).`
+        );
       });
     },
-    linkDriveCv: (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => {
-      safeRun(() => {
+    linkDriveCv: async (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => {
+      await runSyncAction(async () => {
         const fileId = parseDriveFileId(driveUrlOrId);
         const trimmedUrl = driveUrlOrId.trim();
         const driveUrl = trimmedUrl.startsWith('http')
@@ -398,7 +581,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           : fileId
             ? `https://drive.google.com/file/d/${fileId}/view`
             : undefined;
-        localWorkspace.createCvVersion({
+        const created = localWorkspace.createCvVersion({
           label: label.trim() || fileName?.trim() || 'Linked CV',
           fileName: fileName?.trim() || `${label.trim() || 'CV'}.pdf`,
           mimeType: 'application/pdf',
@@ -408,12 +591,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           targetFocus: targetFocus?.trim() || undefined,
           isPrimary: activeCvVersions.length === 0
         });
-        setSyncNotice(`Registered CV "${label.trim() || fileName || 'Linked CV'}".`);
+        if (fileId && readGoogleConnection().connected) {
+          try {
+            const res = await rescanCvFromDriveInternal(created);
+            setSyncNotice(
+              res.count > 0
+                ? `Linked "${created.label}" and extracted ${res.count} ATS keywords from Google Drive.`
+                : `Linked "${created.label}".`
+            );
+            return;
+          } catch {
+            // Keep linked record even if Drive file wasn't created by Career OS under drive.file scope
+          }
+        }
+        setSyncNotice(`Registered CV "${created.label}".`);
       });
     },
-    importDriveCvFile: (file: DriveFileSummary, label?: string) => {
-      safeRun(() => {
-        localWorkspace.createCvVersion({
+    importDriveCvFile: async (file: DriveFileSummary, label?: string) => {
+      await runSyncAction(async () => {
+        const created = localWorkspace.createCvVersion({
           label: label?.trim() || file.name.replace(/\.[^.]+$/, ''),
           fileName: file.name,
           mimeType: file.mimeType,
@@ -422,13 +618,24 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           driveUrl: file.webViewLink,
           isPrimary: activeCvVersions.length === 0
         });
-        setSyncNotice(`Imported "${file.name}" from Google Drive.`);
+        const res = await rescanCvFromDriveInternal(created);
+        setSyncNotice(
+          res.count > 0
+            ? `Imported "${file.name}" from Google Drive and extracted ${res.count} ATS keywords.`
+            : `Imported "${file.name}" from Google Drive.`
+        );
       });
     },
     listDriveCvs: async () => {
       return listDriveCvFiles();
     },
-    updateCvVersion: (id, patch) => safeRun(() => localWorkspace.updateCvVersion(id, patch)),
+    updateCvVersion: (id, patch) =>
+      safeRun(() => {
+        const updated = localWorkspace.updateCvVersion(id, patch);
+        if (patch.isPrimary && updated.atsKeywords && updated.atsKeywords.length > 0) {
+          syncProfileFromKeywords(updated.atsKeywords);
+        }
+      }),
     deleteCvVersion: (id) => safeRun(() => localWorkspace.softDeleteCvVersion(id)),
     exportSnapshot: () => {
       const json = localWorkspace.exportSnapshot();

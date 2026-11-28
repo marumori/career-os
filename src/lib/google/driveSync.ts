@@ -184,6 +184,30 @@ export async function listDriveCvFiles(): Promise<DriveFileSummary[]> {
   }));
 }
 
+export async function downloadDriveFileForAts(
+  fileId: string,
+  mimeType: string,
+  fileName: string
+): Promise<File> {
+  const token = await getValidAccessToken();
+  const isGoogleDoc = mimeType === 'application/vnd.google-apps.document';
+  const endpoint = isGoogleDoc
+    ? `${DRIVE_FILES_API}/${fileId}/export?mimeType=text/plain`
+    : `${DRIVE_FILES_API}/${fileId}?alt=media`;
+
+  const res = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) {
+    throw new Error(`Unable to read CV file from Google Drive (HTTP ${res.status}).`);
+  }
+
+  const blob = await res.blob();
+  const resolvedName = isGoogleDoc ? `${fileName.replace(/\.[^.]+$/, '')}.txt` : fileName;
+  const resolvedType = isGoogleDoc ? 'text/plain' : mimeType || blob.type || 'application/pdf';
+  return new File([blob], resolvedName, { type: resolvedType });
+}
+
 export async function uploadSnapshotToDrive(
   folderId: string,
   jsonSnapshot: string
