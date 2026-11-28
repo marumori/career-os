@@ -22,7 +22,7 @@ import {
 } from '../lib/google/oauth';
 import {
   bindExistingSpreadsheet,
-  createCareerSpreadsheet,
+  findOrCreateCareerSpreadsheet,
   pullWorkspaceFromSheets,
   pushWorkspaceToSheets
 } from '../lib/google/sheetsSync';
@@ -301,16 +301,26 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     createGoogleSheet: async (title?: string) => {
       await runSyncAction(async () => {
-        const created = await createCareerSpreadsheet(title || 'Career OS Workspace');
+        const res = await findOrCreateCareerSpreadsheet(title || 'Career OS Workspace');
         appendAuditEvent({
           eventType: 'CONNECT',
-          action: 'Created Career OS Google Sheet',
+          action: res.existed
+            ? 'Auto-Connected Existing Career OS Google Sheet'
+            : 'Created Career OS Google Sheet',
           module: 'integrations',
-          operation: 'google.sheets.create',
+          operation: 'google.sheets.findOrCreate',
           dataSource: 'google_sheets',
-          afterMetadata: { spreadsheetId: created.spreadsheetId, title: created.spreadsheetTitle }
+          afterMetadata: {
+            spreadsheetId: res.spreadsheetId,
+            title: res.spreadsheetTitle,
+            existed: res.existed
+          }
         });
-        setSyncNotice(`Created Google Sheet "${created.spreadsheetTitle}".`);
+        setSyncNotice(
+          res.existed
+            ? `Reconnected to your existing Google Sheet "${res.spreadsheetTitle}".`
+            : `Created Google Sheet "${res.spreadsheetTitle}".`
+        );
       });
     },
     bindGoogleSheet: async (sheetUrlOrId: string) => {

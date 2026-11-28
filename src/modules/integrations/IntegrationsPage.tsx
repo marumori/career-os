@@ -190,7 +190,9 @@ export const IntegrationsPage: React.FC = () => {
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
             <div className="text-xs font-semibold text-slate-800">
-              {isZh ? '建立全新的 Career OS Google Sheet' : 'Create a New Career OS Sheet'}
+              {isZh
+                ? '一鍵建立或自動連接你的 Career OS Google Sheet'
+                : 'Auto-Connect or Create Your Career OS Sheet'}
             </div>
             <div className="mt-2 flex gap-2">
               <input
@@ -207,7 +209,7 @@ export const IntegrationsPage: React.FC = () => {
                 onClick={() => createGoogleSheet(newSheetTitle)}
                 className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
               >
-                {isZh ? '建立試算表' : 'Create Sheet'}
+                {isZh ? '自動連接 / 建立' : 'Connect / Create'}
               </button>
             </div>
           </div>

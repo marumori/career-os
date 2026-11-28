@@ -134,6 +134,52 @@ async function ensureRequiredTabs(spreadsheetId: string): Promise<string> {
   return meta.properties?.title ?? 'Career OS Workspace';
 }
 
+export async function findOrCreateCareerSpreadsheet(title = 'Career OS Workspace'): Promise<{
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  spreadsheetUrl: string;
+  existed: boolean;
+}> {
+  const token = await getValidAccessToken();
+  const q = encodeURIComponent(
+    "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
+  );
+  const listRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=10&fields=files(id,name,webViewLink)`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+
+  if (listRes.ok) {
+    const listBody = (await listRes.json()) as {
+      files?: { id: string; name: string; webViewLink?: string }[];
+    };
+    const match = (listBody.files ?? []).find(
+      (f) => f.name.toLowerCase() === title.toLowerCase()
+    ) ?? listBody.files?.[0];
+
+    if (match) {
+      await ensureRequiredTabs(match.id);
+      const spreadsheetUrl =
+        match.webViewLink ?? `https://docs.google.com/spreadsheets/d/${match.id}/edit`;
+      saveGoogleConnection({
+        sheetsConnected: true,
+        spreadsheetId: match.id,
+        spreadsheetTitle: match.name,
+        spreadsheetUrl
+      });
+      return {
+        spreadsheetId: match.id,
+        spreadsheetTitle: match.name,
+        spreadsheetUrl,
+        existed: true
+      };
+    }
+  }
+
+  const created = await createCareerSpreadsheet(title);
+  return { ...created, existed: false };
+}
+
 export async function createCareerSpreadsheet(title = 'Career OS Workspace'): Promise<{
   spreadsheetId: string;
   spreadsheetTitle: string;
