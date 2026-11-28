@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  ClipboardCheck,
   Edit2,
   ExternalLink,
   Globe,
@@ -11,40 +12,62 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react';
-import { LinkedInJobListing, Opportunity } from '../../types';
+import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { evaluateJobAtsFit } from '../../lib/ats/atsEngine';
 import { EmptyState, RefreshButton } from '../../components/StateViews';
+
+function formatHongKongTimestamp(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Hong_Kong',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+}
 
 export const OpportunitiesPage: React.FC = () => {
   const {
     t,
     data,
     activeOpportunities,
+    activeApplications,
+    isSyncing,
     createOpportunity,
     updateOpportunity,
     deleteOpportunity,
-    createApplication
+    createApplication,
+    recordPatrolLog
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
+  const atsKeywords = data.careerProfile.atsKeywords ?? [];
+  const defaultCrawlerQuery =
+    atsKeywords.filter((k) => k.selected).slice(0, 2).map((k) => k.term).join(' ') ||
+    data.careerProfile.targetRoles ||
+    'Technology Risk';
 
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // LinkedIn Live Job Crawler state
-  const [liKeywords, setLiKeywords] = useState(
-    data.careerProfile.targetRoles || 'Technology Risk'
-  );
+  const [liKeywords, setLiKeywords] = useState(defaultCrawlerQuery);
   const [liLocation, setLiLocation] = useState(
     data.careerProfile.preferredLocation || 'Hong Kong'
   );
-  const [liTimeRange, setLiTimeRange] = useState('r604800'); // Past 7 days default
+  const [liTimeRange, setLiTimeRange] = useState('r1209600'); // Past 14 days default
   const [liLoading, setLiLoading] = useState(false);
   const [liJobs, setLiJobs] = useState<LinkedInJobListing[]>([]);
   const [liError, setLiError] = useState<string | null>(null);
   const [liSearchUrl, setLiSearchUrl] = useState<string | null>(null);
   const [liHasSearched, setLiHasSearched] = useState(false);
+  const [savedThisSession, setSavedThisSession] = useState(0);
 
   const [form, setForm] = useState({
     company: '',
@@ -73,22 +96,44 @@ export const OpportunitiesPage: React.FC = () => {
   const savedJobKeys = useMemo(() => {
     const set = new Set<string>();
     for (const opp of activeOpportunities) {
-      if (opp.requisitionId) set.add(opp.requisitionId);
-      if (opp.canonicalUrl) set.add(opp.canonicalUrl.split('?')[0]);
+      if (opp.requisitionId) set.add(opp.requisitionId.toLowerCase());
+      if (opp.canonicalUrl) set.add(opp.canonicalUrl.split('?')[0].toLowerCase());
+      set.add(`${opp.company.toLowerCase()}::${opp.jobTitle.toLowerCase()}`);
+    }
+    for (const app of activeApplications) {
+      if (app.requisitionId) set.add(app.requisitionId.toLowerCase());
+      set.add(`${app.company.toLowerCase()}::${app.jobTitle.toLowerCase()}`);
     }
     return set;
-  }, [activeOpportunities]);
+  }, [activeOpportunities, activeApplications]);
 
-  const handleCrawlLinkedIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!liKeywords.trim()) return;
+  const evaluatedJobs = useMemo(() => {
+    return liJobs
+      .map((job) => ({
+        job,
+        fit: evaluateJobAtsFit(job, data.careerProfile)
+      }))
+      .sort((a, b) => b.fit.score - a.fit.score);
+  }, [liJobs, data.careerProfile]);
+
+  const priorityCount = useMemo(
+    () => evaluatedJobs.filter((item) => item.fit.tier === 'priority').length,
+    [evaluatedJobs]
+  );
+
+  const handleCrawlLinkedIn = async (e?: React.FormEvent, overrideKeyword?: string) => {
+    if (e) e.preventDefault();
+    const targetKeywords = (overrideKeyword ?? liKeywords).trim();
+    if (!targetKeywords) return;
+    if (overrideKeyword) setLiKeywords(overrideKeyword);
+
     setLiLoading(true);
     setLiError(null);
     setLiHasSearched(true);
 
     try {
       const params = new URLSearchParams({
-        keywords: liKeywords.trim(),
+        keywords: targetKeywords,
         location: liLocation.trim() || 'Hong Kong',
         start: '0'
       });
@@ -117,7 +162,7 @@ export const OpportunitiesPage: React.FC = () => {
     }
   };
 
-  const handleSaveLinkedInJob = (job: LinkedInJobListing) => {
+  const handleSaveLinkedInJob = (job: LinkedInJobListing, fit: AtsFitEvaluation) => {
     createOpportunity({
       company: job.company,
       jobTitle: job.jobTitle,
@@ -127,8 +172,25 @@ export const OpportunitiesPage: React.FC = () => {
       salaryRange: job.salaryRange,
       requisitionId: `LI-${job.jobId}`,
       canonicalUrl: job.canonicalUrl,
-      status: 'Evaluating',
-      notes: job.postedDate ? `LinkedIn posted: ${job.postedDate}` : undefined
+      status: fit.tier === 'priority' ? 'Interested' : 'Evaluating',
+      atsFitScore: fit.score,
+      atsMatchedKeywords: fit.matchedKeywords,
+      atsMissingKeywords: fit.missingKeywords,
+      atsBenchmarks: fit.benchmarkTags,
+      notes: `[公開推論] ATS Fit ${fit.score}/100 · ${fit.rationale}${job.postedDate ? ` · Posted: ${job.postedDate}` : ''}`
+    });
+    setSavedThisSession((c) => c + 1);
+  };
+
+  const handleAppendPatrolLog = async () => {
+    await recordPatrolLog({
+      runAtHk: formatHongKongTimestamp(),
+      result: '不完整',
+      checked: `LinkedIn Public Jobs (${liKeywords}), Local Workspace / ATS Engine`,
+      notChecked:
+        'Yahoo Mail / Gmail / WhatsApp Web / Michael Page / Randstad / Adecco (Web app cannot access private logged-in sessions)',
+      changes: savedThisSession,
+      summary: `Crawled ${liJobs.length} LinkedIn jobs (${priorityCount} priority >=75 ATS Fit); saved ${savedThisSession} opportunities.`
     });
   };
 
@@ -203,6 +265,35 @@ export const OpportunitiesPage: React.FC = () => {
     }
   };
 
+  const renderFitBadge = (fit: AtsFitEvaluation) => {
+    if (fit.tier === 'excluded') {
+      return (
+        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+          {isZh ? '已排除' : 'Excluded'} ({fit.score})
+        </span>
+      );
+    }
+    if (fit.tier === 'priority') {
+      return (
+        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+          ATS {fit.score}/100 · {isZh ? '優先推薦' : 'Priority'}
+        </span>
+      );
+    }
+    if (fit.tier === 'consider') {
+      return (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+          ATS {fit.score}/100
+        </span>
+      );
+    }
+    return (
+      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+        ATS {fit.score}/100
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -223,7 +314,7 @@ export const OpportunitiesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* LinkedIn Live Job Crawler */}
+      {/* LinkedIn Live Job Crawler + ATS Fit Engine */}
       <div className="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -232,12 +323,12 @@ export const OpportunitiesPage: React.FC = () => {
             </span>
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                {isZh ? 'LinkedIn 職缺即時爬蟲' : 'LinkedIn Live Job Crawler'}
+                {isZh ? 'LinkedIn 職缺即時爬蟲 + ATS 0–100 Fit 評分' : 'LinkedIn Live Job Crawler + ATS 0-100 Fit Engine'}
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '直接從 LinkedIn 公開職缺頁抓取最新職位，免手動複製貼上。'
-                  : 'Crawl live public LinkedIn job postings directly and save them in one click.'}
+                  ? '直接抓取 LinkedIn 近 14 日公開職缺，逐職位套用你的 CV 20 關鍵詞、門檻與排除規則，自動排序推薦（≥75 優先）。'
+                  : 'Crawls public LinkedIn jobs and scores each role 0-100 against your 20 ATS keywords, gates, and exclusions.'}
               </p>
             </div>
           </div>
@@ -253,6 +344,25 @@ export const OpportunitiesPage: React.FC = () => {
             </a>
           )}
         </div>
+
+        {/* Clickable ATS Keywords from CV */}
+        {atsKeywords.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-slate-400">
+              {isZh ? 'CV ATS 關鍵詞快選：' : 'CV ATS Keywords:'}
+            </span>
+            {atsKeywords.slice(0, 10).map((kw) => (
+              <button
+                key={kw.term}
+                type="button"
+                onClick={() => handleCrawlLinkedIn(undefined, kw.term)}
+                className="rounded-full border border-indigo-200 bg-indigo-50/70 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+              >
+                {kw.term}
+              </button>
+            ))}
+          </div>
+        )}
 
         <form onSubmit={handleCrawlLinkedIn} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-12">
           <input
@@ -277,6 +387,7 @@ export const OpportunitiesPage: React.FC = () => {
             <option value="">{isZh ? '任何時間' : 'Any time'}</option>
             <option value="r86400">{isZh ? '過去 24 小時' : 'Past 24h'}</option>
             <option value="r604800">{isZh ? '過去 7 天' : 'Past 7 days'}</option>
+            <option value="r1209600">{isZh ? '過去 14 天' : 'Past 14 days'}</option>
             <option value="r2592000">{isZh ? '過去 30 天' : 'Past 30 days'}</option>
           </select>
           <button
@@ -305,59 +416,108 @@ export const OpportunitiesPage: React.FC = () => {
           </div>
         )}
 
-        {liJobs.length > 0 && (
-          <div className="mt-3 max-h-80 space-y-2 overflow-y-auto border-t border-slate-100 pt-3">
-            <div className="text-[11px] font-medium text-slate-500">
-              {isZh ? `共抓取到 ${liJobs.length} 個 LinkedIn 職缺：` : `Fetched ${liJobs.length} LinkedIn jobs:`}
+        {evaluatedJobs.length > 0 && (
+          <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-medium text-slate-600">
+                {isZh
+                  ? `共抓取 ${evaluatedJobs.length} 筆 LinkedIn 職缺｜高匹配優先推薦 (≥75)：${priorityCount} 筆`
+                  : `Fetched ${evaluatedJobs.length} LinkedIn jobs | Priority (>=75 Fit): ${priorityCount}`}
+              </div>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={handleAppendPatrolLog}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
+                <span>{isZh ? '寫入 Patrol Log!A:F' : 'Append Patrol Log!A:F'}</span>
+              </button>
             </div>
-            {liJobs.map((job) => {
-              const isSaved =
-                savedJobKeys.has(`LI-${job.jobId}`) || savedJobKeys.has(job.canonicalUrl);
-              return (
-                <div
-                  key={job.jobId}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={job.canonicalUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="truncate font-semibold text-slate-900 hover:text-indigo-600 hover:underline"
-                      >
-                        {job.jobTitle}
-                      </a>
-                      <ExternalLink className="h-3 w-3 shrink-0 text-slate-400" />
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500">
-                      {job.company} · {job.location}
-                      {job.postedDate ? ` · ${job.postedDate}` : ''}
-                      {job.salaryRange ? ` · ${job.salaryRange}` : ''}
+
+            <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+              {evaluatedJobs.map(({ job, fit }) => {
+                const isSaved =
+                  savedJobKeys.has(`li-${job.jobId}`) ||
+                  savedJobKeys.has(job.canonicalUrl.toLowerCase()) ||
+                  savedJobKeys.has(`${job.company.toLowerCase()}::${job.jobTitle.toLowerCase()}`);
+                return (
+                  <div
+                    key={job.jobId}
+                    className={`rounded-lg border px-3 py-2.5 text-xs ${
+                      fit.tier === 'excluded'
+                        ? 'border-rose-200 bg-rose-50/40 opacity-75'
+                        : fit.tier === 'priority'
+                          ? 'border-emerald-200 bg-emerald-50/40'
+                          : 'border-slate-200 bg-slate-50/70'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={job.canonicalUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold text-slate-900 hover:text-indigo-600 hover:underline"
+                          >
+                            {job.jobTitle}
+                          </a>
+                          {renderFitBadge(fit)}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {job.company} · {job.location}
+                          {job.postedDate ? ` · ${job.postedDate}` : ''}
+                          {job.salaryRange ? ` · ${job.salaryRange}` : ''}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px]">
+                          {fit.matchedKeywords.map((kw) => (
+                            <span key={kw} className="rounded bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-800">
+                              ✓ {kw}
+                            </span>
+                          ))}
+                          {fit.missingKeywords.map((kw) => (
+                            <span key={kw} className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
+                              Δ {kw}
+                            </span>
+                          ))}
+                          {fit.benchmarkTags.map((tag) => (
+                            <span key={tag} className="rounded bg-indigo-100 px-1.5 py-0.5 font-medium text-indigo-800">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                        {fit.exclusionReasons.length > 0 && (
+                          <div className="mt-1 text-[11px] font-medium text-rose-700">
+                            {fit.exclusionReasons.join(' · ')}
+                          </div>
+                        )}
+                      </div>
+
+                      {isSaved ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{isZh ? '已去重 / 已加入' : 'Saved'}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveLinkedInJob(job, fit)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{isZh ? '加入職位機會' : 'Save Opportunity'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
-                  {isSaved ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
-                      <Check className="h-3.5 w-3.5" />
-                      <span>{isZh ? '已加入機會' : 'Saved'}</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSaveLinkedInJob(job)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>{isZh ? '加入職位機會' : 'Save Opportunity'}</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
 
-        {liHasSearched && !liLoading && !liError && liJobs.length === 0 && (
+        {liHasSearched && !liLoading && !liError && evaluatedJobs.length === 0 && (
           <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
             {isZh ? '找不到符合條件的公開職缺，可嘗試放寬關鍵字或時間範圍。' : 'No public jobs matched. Try broader keywords or time range.'}
           </div>
@@ -517,9 +677,16 @@ export const OpportunitiesPage: React.FC = () => {
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="font-mono text-[11px] font-semibold text-indigo-600">
-                      {opp.id}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-indigo-600">
+                        {opp.id}
+                      </span>
+                      {typeof opp.atsFitScore === 'number' && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          ATS {opp.atsFitScore}/100
+                        </span>
+                      )}
+                    </div>
                     <h3 className="text-base font-semibold text-slate-900">{opp.jobTitle}</h3>
                     <div className="text-sm text-slate-600">
                       {opp.company} · {opp.location}

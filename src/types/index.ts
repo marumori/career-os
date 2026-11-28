@@ -45,6 +45,10 @@ export interface Opportunity {
   status: 'Evaluating' | 'Interested' | 'Applied' | 'Archived';
   notes?: string;
   linkedApplicationId?: string;
+  atsFitScore?: number;
+  atsMatchedKeywords?: string[];
+  atsMissingKeywords?: string[];
+  atsBenchmarks?: string[];
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
@@ -95,9 +99,27 @@ export interface CvVersion {
   targetFocus?: string;
   isPrimary: boolean;
   notes?: string;
+  extractedKeywords?: string[];
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
+}
+
+export interface AtsKeyword {
+  term: string;
+  category: 'domain' | 'framework' | 'tool' | 'leadership' | 'general';
+  score: number;
+  selected: boolean;
+}
+
+export interface PatrolGates {
+  minSalaryHkd: string;
+  minAnnualLeaveDays: string;
+  excludedTitles: string;
+  excludedCompanies: string;
+  excludedConditions: string;
+  permanentOnly: boolean;
+  maxDaysPosted: number;
 }
 
 export interface CareerProfile {
@@ -107,6 +129,9 @@ export interface CareerProfile {
   preferredLocation: string;
   linkedinUrl: string;
   summary: string;
+  cvRawText: string;
+  atsKeywords: AtsKeyword[];
+  patrolGates: PatrolGates;
   updatedAt: string;
 }
 
@@ -118,6 +143,27 @@ export interface LinkedInJobListing {
   postedDate: string;
   canonicalUrl: string;
   salaryRange?: string;
+  descriptionSnippet?: string;
+}
+
+export interface AtsFitEvaluation {
+  score: number;
+  tier: 'priority' | 'consider' | 'low' | 'excluded';
+  matchedKeywords: string[];
+  transferableKeywords: string[];
+  missingKeywords: string[];
+  benchmarkTags: string[];
+  exclusionReasons: string[];
+  rationale: string;
+}
+
+export interface PatrolLogEntry {
+  runAtHk: string;
+  result: '完整' | '不完整' | '失敗';
+  checked: string;
+  notChecked: string;
+  changes: number;
+  summary: string;
 }
 
 export type AuditEventType =
@@ -179,6 +225,7 @@ export interface WorkspaceData {
   actions: ActionItem[];
   cvVersions: CvVersion[];
   careerProfile: CareerProfile;
+  patrolLogs: PatrolLogEntry[];
   auditLogs: AuditEvent[];
   settings: WorkspaceSettings;
   lastLoadedAt: string;

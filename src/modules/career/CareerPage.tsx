@@ -8,6 +8,8 @@ import {
   Loader2,
   Plug,
   Save,
+  ShieldAlert,
+  Sparkles,
   Star,
   Trash2,
   Upload
@@ -31,7 +33,10 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     listDriveCvs,
     updateCvVersion,
     deleteCvVersion,
-    updateCareerProfile
+    updateCareerProfile,
+    scanCvFileForAts,
+    scanCvTextForAts,
+    toggleAtsKeyword
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
@@ -40,7 +45,10 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
   const [uploadLabel, setUploadLabel] = useState('');
   const [uploadFocus, setUploadFocus] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [atsWarning, setAtsWarning] = useState<string | null>(null);
+  const [scanningAts, setScanningAts] = useState(false);
 
+  const [cvPasteText, setCvPasteText] = useState(data.careerProfile.cvRawText || '');
   const [driveLinkInput, setDriveLinkInput] = useState('');
   const [driveLinkLabel, setDriveLinkLabel] = useState('');
   const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
@@ -50,14 +58,41 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
   const [profile, setProfile] = useState(data.careerProfile);
   const [profileSaved, setProfileSaved] = useState(false);
 
+  const handleFileChange = async (file: File | null) => {
+    setSelectedFile(file);
+    setAtsWarning(null);
+    if (!file) return;
+    if (!uploadLabel) {
+      setUploadLabel(file.name.replace(/\.[^.]+$/, ''));
+    }
+    setScanningAts(true);
+    try {
+      const res = await scanCvFileForAts(file);
+      if (res.text) setCvPasteText(res.text);
+      if (res.warning) setAtsWarning(res.warning);
+    } finally {
+      setScanningAts(false);
+    }
+  };
+
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) return;
-    await uploadCvToDrive(selectedFile, uploadLabel || selectedFile.name.replace(/\.[^.]+$/, ''), uploadFocus);
+    await uploadCvToDrive(
+      selectedFile,
+      uploadLabel || selectedFile.name.replace(/\.[^.]+$/, ''),
+      uploadFocus
+    );
     setSelectedFile(null);
     setUploadLabel('');
     setUploadFocus('');
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleScanPastedCv = () => {
+    if (!cvPasteText.trim()) return;
+    setAtsWarning(null);
+    scanCvTextForAts(cvPasteText);
   };
 
   const handleLinkSubmit = (e: React.FormEvent) => {
@@ -83,22 +118,30 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    updateCareerProfile(profile);
+    updateCareerProfile({
+      headline: profile.headline,
+      preferredLocation: profile.preferredLocation,
+      linkedinUrl: profile.linkedinUrl,
+      patrolGates: profile.patrolGates
+    });
     setProfileSaved(true);
     setTimeout(() => setProfileSaved(false), 2500);
   };
+
+  const atsKeywords = data.careerProfile.atsKeywords ?? [];
+  const selectedKeywords = atsKeywords.filter((k) => k.selected);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            {isZh ? '個人職涯與 CV 管理' : 'My Career & CV Registry'}
+            {isZh ? '個人職涯、CV 與 ATS 20 關鍵詞' : 'My Career, CV & ATS 20 Keywords'}
           </h1>
           <p className="text-sm text-slate-500">
             {isZh
-              ? '上傳 CV 至你自己的 Google Drive、掛接現有 Drive 履歷，並設定 LinkedIn 與求職目標。'
-              : 'Upload CVs directly to your Google Drive, attach existing Drive files, and set your career profile.'}
+              ? '上傳 CV 後即時進行 Zero-Custody ATS 掃描，自動提取最多 20 個關鍵詞並連動 LinkedIn 爬蟲與 Fit 評分。'
+              : 'Upload your CV to extract up to 20 ATS keywords locally and drive LinkedIn crawling & 0-100 ATS Fit scoring.'}
           </p>
         </div>
         {!googleConnection.connected && (
@@ -141,49 +184,49 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                {isZh ? '從電腦上傳 CV 到 Google Drive' : 'Upload CV from Device to Google Drive'}
+                {isZh ? '1. 上傳 CV（自動 ATS 掃描 20 關鍵詞）' : '1. Upload CV (Auto ATS 20-Keyword Scan)'}
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '檔案會直接存到你的 Google Drive「Career OS CVs」資料夾（PDF / DOCX）。'
-                  : 'Files upload directly to your Google Drive "Career OS CVs" folder (PDF / DOCX).'}
+                  ? '選擇 PDF / DOCX / TXT 即自動於瀏覽器本機提取 ATS 關鍵詞；連 Google 後可同步存進 Drive。'
+                  : 'Selecting a PDF / DOCX / TXT immediately extracts ATS keywords locally and optionally uploads to Google Drive.'}
               </p>
             </div>
           </div>
 
           <div className="mt-4 space-y-3">
-            <div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                disabled={!googleConnection.connected || isSyncing}
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  setSelectedFile(f);
-                  if (f && !uploadLabel) {
-                    setUploadLabel(f.name.replace(/\.[^.]+$/, ''));
-                  }
-                }}
-                className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-600 file:px-3 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-indigo-700 disabled:opacity-50"
-              />
-            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.txt,.md,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+              onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+              className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-600 file:px-3 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-indigo-700"
+            />
+            {scanningAts && (
+              <div className="flex items-center gap-2 text-xs text-indigo-600">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{isZh ? '正在於本機掃描 CV 並提取 ATS 20 關鍵詞...' : 'Scanning CV locally for Top 20 ATS keywords...'}</span>
+              </div>
+            )}
+            {atsWarning && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {atsWarning}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 type="text"
                 value={uploadLabel}
                 onChange={(e) => setUploadLabel(e.target.value)}
-                disabled={!googleConnection.connected || isSyncing}
                 placeholder={isZh ? '版本名稱（例：Tech Risk v2）' : 'Version label (e.g. Tech Risk v2)'}
-                className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
               />
               <input
                 type="text"
                 value={uploadFocus}
                 onChange={(e) => setUploadFocus(e.target.value)}
-                disabled={!googleConnection.connected || isSyncing}
                 placeholder={isZh ? '適用方向（選填，例：銀行 2LoD）' : 'Target focus (optional)'}
-                className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
               />
             </div>
             <button
@@ -192,7 +235,15 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
             >
               {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              <span>{isZh ? '上傳並登錄 CV 版本' : 'Upload & Register CV'}</span>
+              <span>
+                {googleConnection.connected
+                  ? isZh
+                    ? '上傳檔案至 Google Drive 並登錄版本'
+                    : 'Upload to Google Drive & Register CV'
+                  : isZh
+                    ? '連接 Google 後即可上傳檔案至 Drive'
+                    : 'Connect Google to Upload to Drive'}
+              </span>
             </button>
           </div>
         </form>
@@ -205,12 +256,12 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  {isZh ? '從 Google Drive 拉取 / 掛接現有 CV' : 'Pull or Link Existing Google Drive CV'}
+                  {isZh ? '2. 從 Google Drive 拉取 / 掛接現有 CV' : '2. Pull or Link Existing Google Drive CV'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {isZh
-                    ? '貼上 Drive 檔案網址，或列出 Career OS 已存取的雲端履歷檔。'
-                    : 'Paste a Drive file link or load CVs accessible in your Google Drive.'}
+                    ? '貼上 Drive 檔案網址，或掃描 Career OS 已存取的雲端履歷檔。'
+                    : 'Paste a Drive file link or scan CVs accessible in your Google Drive.'}
                 </p>
               </div>
             </div>
@@ -290,6 +341,96 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         </div>
       </div>
 
+      {/* ATS Top 20 Keywords Panel */}
+      <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                {isZh
+                  ? `ATS 自動提取關鍵詞（${atsKeywords.length} / 20）`
+                  : `ATS Extracted Keywords (${atsKeywords.length} / 20)`}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {isZh
+                  ? '僅從你的實際 CV 內容提取，絕不虛構技能。點擊標籤可勾選／取消作為 LinkedIn 爬蟲預設關鍵詞。'
+                  : 'Extracted strictly from your CV text with zero fabrication. Click chips to toggle LinkedIn crawler keywords.'}
+              </p>
+            </div>
+          </div>
+          {atsKeywords.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('opportunities')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+            >
+              <span>
+                {isZh
+                  ? `用已選 ${selectedKeywords.length} 個詞去爬 LinkedIn →`
+                  : `Crawl LinkedIn with ${selectedKeywords.length} Keywords →`}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {atsKeywords.length > 0 ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {atsKeywords.map((kw, index) => (
+              <button
+                key={kw.term}
+                type="button"
+                onClick={() => toggleAtsKeyword(kw.term)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  kw.selected
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <span className="font-mono text-[10px] opacity-60">#{index + 1}</span>
+                <span>{kw.term}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-3 rounded-lg bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
+            {isZh
+              ? '尚未偵測到 ATS 關鍵詞：請於上方選擇 PDF/DOCX/TXT 履歷檔，或直接於下方貼上 CV 文字按「掃描 20 個關鍵詞」。'
+              : 'No ATS keywords yet. Select a CV file above or paste your CV text below to extract your Top 20 ATS keywords.'}
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+            {isZh ? 'CV 純文字檢視 / 貼上補充（若 PDF 為掃描圖片檔可貼於此）' : 'CV Text Preview / Manual Paste (for scanned PDFs)'}
+          </label>
+          <textarea
+            rows={4}
+            value={cvPasteText}
+            onChange={(e) => setCvPasteText(e.target.value)}
+            placeholder={
+              isZh
+                ? '貼上你的 CV 內容（支援中英文），再按「執行 ATS 20 關鍵詞掃描」...'
+                : 'Paste your CV content here and click Run ATS 20-Keyword Scan...'
+            }
+            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+          />
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              disabled={!cvPasteText.trim()}
+              onClick={handleScanPastedCv}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{isZh ? '執行 ATS 20 關鍵詞掃描' : 'Run ATS 20-Keyword Scan'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* CV Registry List */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
@@ -318,27 +459,23 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                 className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-4"
               >
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-indigo-600">
-                          {cv.id}
-                        </span>
-                        {cv.isPrimary && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                            <Star className="h-3 w-3" />
-                            {isZh ? '主履歷' : 'Primary'}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="mt-0.5 truncate text-sm font-semibold text-slate-900">
-                        {cv.label}
-                      </h3>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                        <FileText className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{cv.fileName}</span>
-                      </div>
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-indigo-600">
+                      {cv.id}
+                    </span>
+                    {cv.isPrimary && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        <Star className="h-3 w-3" />
+                        {isZh ? '主履歷' : 'Primary'}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="mt-0.5 truncate text-sm font-semibold text-slate-900">
+                    {cv.label}
+                  </h3>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                    <FileText className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{cv.fileName}</span>
                   </div>
                   {cv.targetFocus && (
                     <div className="mt-2 inline-block rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
@@ -385,21 +522,26 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         )}
       </div>
 
-      {/* Career Profile & LinkedIn */}
+      {/* Patrol Gates & Exclusion Rules */}
       <form
         onSubmit={handleSaveProfile}
         className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
       >
         <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              {isZh ? '個人職涯檔案與 LinkedIn 預設搜尋' : 'Career Profile & LinkedIn Defaults'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {isZh
-                ? '「目標職位關鍵字」與「偏好地點」會自動帶入職位機會頁的 LinkedIn 即時爬蟲。'
-                : 'Target roles and location automatically pre-fill the LinkedIn live job crawler.'}
-            </p>
+          <div className="flex items-start gap-2.5">
+            <div className="rounded-lg bg-amber-50 p-2 text-amber-600">
+              <ShieldAlert className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                {isZh ? '巡檢門檻、排除條件與 LinkedIn 檔案' : 'Patrol Gates, Exclusions & LinkedIn Profile'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {isZh
+                  ? '逐職位套用薪酬／年假門檻及排除條件，不誤殺整類公司。'
+                  : 'Applied per job during ATS Fit scoring and LinkedIn crawling without blanket company-type bans.'}
+              </p>
+            </div>
           </div>
           {profileSaved && (
             <span className="text-xs font-medium text-emerald-600">
@@ -409,17 +551,6 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              {isZh ? '目標職位關鍵字（供 LinkedIn 爬取）' : 'Target Job Keywords (for LinkedIn Crawler)'}
-            </label>
-            <input
-              value={profile.targetRoles}
-              onChange={(e) => setProfile({ ...profile, targetRoles: e.target.value })}
-              placeholder="e.g. Technology Risk, Operational Resilience, TPRM"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
               {isZh ? '偏好地點' : 'Preferred Location'}
@@ -445,37 +576,107 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              {isZh ? '專業定位 (Headline)' : 'Professional Headline'}
+              {isZh ? '最低月薪門檻 (HK$)' : 'Salary Gate (Min Monthly HKD)'}
             </label>
             <input
-              value={profile.headline}
-              onChange={(e) => setProfile({ ...profile, headline: e.target.value })}
-              placeholder="e.g. VP Technology Risk & Operational Resilience"
+              value={profile.patrolGates.minSalaryHkd}
+              onChange={(e) =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, minSalaryHkd: e.target.value }
+                })
+              }
+              placeholder="e.g. 65000"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              {isZh ? '最低年假門檻 (天)' : 'Minimum Annual Leave (Days)'}
+            </label>
+            <input
+              value={profile.patrolGates.minAnnualLeaveDays}
+              onChange={(e) =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, minAnnualLeaveDays: e.target.value }
+                })
+              }
+              placeholder="e.g. 20"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              {isZh ? '排除職稱（逗號分隔）' : 'Excluded Job Titles (comma-separated)'}
+            </label>
+            <input
+              value={profile.patrolGates.excludedTitles}
+              onChange={(e) =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, excludedTitles: e.target.value }
+                })
+              }
+              placeholder="e.g. Software Engineer, DevOps, Penetration Tester"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              {isZh ? '排除公司（逗號分隔）' : 'Excluded Companies (comma-separated)'}
+            </label>
+            <input
+              value={profile.patrolGates.excludedCompanies}
+              onChange={(e) =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, excludedCompanies: e.target.value }
+                })
+              }
+              placeholder="e.g. Company A, Company B"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              {isZh ? '排除其他條件（例如地點、輪班）' : 'Other Excluded Conditions (e.g. location, shift)'}
+            </label>
+            <input
+              value={profile.patrolGates.excludedConditions}
+              onChange={(e) =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, excludedConditions: e.target.value }
+                })
+              }
+              placeholder="e.g. Night Shift, Shenzhen onsite"
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             />
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-2">
-          {profile.linkedinUrl ? (
-            <a
-              href={profile.linkedinUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
-            >
-              <span>{isZh ? '開啟我的 LinkedIn 檔案' : 'Open My LinkedIn Profile'}</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          ) : (
-            <span />
-          )}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={profile.patrolGates.permanentOnly}
+              onChange={(e) =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, permanentOnly: e.target.checked }
+                })
+              }
+              className="rounded border-slate-300"
+            />
+            <span>{isZh ? '只推薦永久職位 (Permanent Only)' : 'Permanent roles only'}</span>
+          </label>
           <button
             type="submit"
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800"
           >
             <Save className="h-3.5 w-3.5" />
-            <span>{isZh ? '儲存職涯檔案' : 'Save Profile'}</span>
+            <span>{isZh ? '儲存門檻與檔案' : 'Save Gates & Profile'}</span>
           </button>
         </div>
       </form>

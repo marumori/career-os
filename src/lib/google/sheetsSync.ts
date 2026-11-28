@@ -493,3 +493,57 @@ export async function pullWorkspaceFromSheets(spreadsheetId: string): Promise<{
 
   return { opportunities, applications, actions, settings, syncedAt };
 }
+
+export async function appendPatrolLogToSheets(
+  spreadsheetId: string,
+  entry: {
+    runAtHk: string;
+    result: '完整' | '不完整' | '失敗';
+    checked: string;
+    notChecked: string;
+    changes: number;
+    summary: string;
+  }
+): Promise<void> {
+  const meta = await sheetsFetch<{
+    sheets?: { properties?: { title?: string } }[];
+  }>(`${SHEETS_API}/${spreadsheetId}?fields=sheets.properties.title`);
+
+  const hasPatrolTab = (meta.sheets ?? []).some((s) => s.properties?.title === 'Patrol Log');
+  if (!hasPatrolTab) {
+    await sheetsFetch(`${SHEETS_API}/${spreadsheetId}:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [{ addSheet: { properties: { title: 'Patrol Log' } } }]
+      })
+    });
+    await sheetsFetch(
+      `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent('Patrol Log!A1:F1')}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          values: [['Run At', 'Result', 'Checked', 'Not Checked', 'Changes', 'Summary']]
+        })
+      }
+    );
+  }
+
+  await sheetsFetch(
+    `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent('Patrol Log!A:F')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        values: [
+          [
+            entry.runAtHk,
+            entry.result,
+            entry.checked,
+            entry.notChecked,
+            String(entry.changes),
+            entry.summary
+          ]
+        ]
+      })
+    }
+  );
+}

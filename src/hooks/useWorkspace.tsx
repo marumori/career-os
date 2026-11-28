@@ -2,11 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import {
   ActionItem,
   Application,
+  AtsKeyword,
   CareerProfile,
   CvVersion,
   GoogleConnectionState,
   Language,
   Opportunity,
+  PatrolLogEntry,
   RefreshState,
   WorkspaceData,
   WorkspaceSettings
@@ -15,6 +17,7 @@ import { DEFAULT_SETTINGS } from '../lib/config/defaults';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
 import { DEFAULT_CAREER_PROFILE, localWorkspace } from '../lib/storage/localWorkspace';
 import { appendAuditEvent } from '../lib/audit/auditService';
+import { extractTextFromCvFile, extractTop20AtsKeywords } from '../lib/ats/atsEngine';
 import {
   completeGoogleOAuthCallback,
   disconnectGoogleAccount,
@@ -23,6 +26,7 @@ import {
   startGoogleOAuth
 } from '../lib/google/oauth';
 import {
+  appendPatrolLogToSheets,
   bindExistingSpreadsheet,
   findOrCreateCareerSpreadsheet,
   pullWorkspaceFromSheets,
@@ -56,6 +60,10 @@ interface WorkspaceContextValue {
   setLanguage: (lang: Language) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
   updateCareerProfile: (patch: Partial<CareerProfile>) => void;
+  scanCvFileForAts: (file: File) => Promise<{ text: string; keywords: AtsKeyword[]; warning?: string }>;
+  scanCvTextForAts: (cvText: string) => AtsKeyword[];
+  toggleAtsKeyword: (term: string) => void;
+  recordPatrolLog: (entry: PatrolLogEntry) => Promise<void>;
   createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   deleteOpportunity: (id: string) => void;
@@ -90,6 +98,7 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   actions: [],
   cvVersions: [],
   careerProfile: DEFAULT_CAREER_PROFILE,
+  patrolLogs: [],
   auditLogs: [],
   settings: DEFAULT_SETTINGS,
   lastLoadedAt: new Date().toISOString()
@@ -263,6 +272,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ).length;
   }, [activeActions]);
 
+  const saveExtractedKeywords = useCallback(
+    (cvText: string, keywords: AtsKeyword[]) => {
+      const topSelected = keywords
+        .filter((k) => k.selected)
+        .slice(0, 3)
+        .map((k) => k.term)
+        .join(', ');
+      localWorkspace.updateCareerProfile({
+        cvRawText: cvText,
+        atsKeywords: keywords,
+        targetRoles: topSelected || data.careerProfile.targetRoles
+      });
+      reloadSilently();
+    },
+    [data.careerProfile.targetRoles, reloadSilently]
+  );
+
   const value: WorkspaceContextValue = {
     data,
     refreshState,
@@ -282,6 +308,49 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language })),
     updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch)),
     updateCareerProfile: (patch) => safeRun(() => localWorkspace.updateCareerProfile(patch)),
+    scanCvFileForAts: async (file: File) => {
+      const { text, warning } = await extractTextFromCvFile(file);
+      const keywords = text ? extractTop20AtsKeywords(text) : [];
+      if (keywords.length > 0) {
+        saveExtractedKeywords(text, keywords);
+        setSyncNotice(`ATS scan extracted ${keywords.length} keywords from "${file.name}".`);
+      }
+      return { text, keywords, warning };
+    },
+    scanCvTextForAts: (cvText: string) => {
+      const keywords = extractTop20AtsKeywords(cvText);
+      saveExtractedKeywords(cvText, keywords);
+      setSyncNotice(`ATS scan extracted ${keywords.length} keywords from CV text.`);
+      return keywords;
+    },
+    toggleAtsKeyword: (term: string) => {
+      safeRun(() => {
+        const next = (data.careerProfile.atsKeywords ?? []).map((k) =>
+          k.term === term ? { ...k, selected: !k.selected } : k
+        );
+        const topSelected = next
+          .filter((k) => k.selected)
+          .slice(0, 3)
+          .map((k) => k.term)
+          .join(', ');
+        localWorkspace.updateCareerProfile({
+          atsKeywords: next,
+          targetRoles: topSelected
+        });
+      });
+    },
+    recordPatrolLog: async (entry: PatrolLogEntry) => {
+      await runSyncAction(async () => {
+        localWorkspace.appendPatrolLog(entry);
+        const conn = readGoogleConnection();
+        if (conn.connected && conn.spreadsheetId) {
+          await appendPatrolLogToSheets(conn.spreadsheetId, entry);
+          setSyncNotice(`Recorded Patrol Log (${entry.runAtHk}) locally and appended to Google Sheets Patrol Log!A:F.`);
+        } else {
+          setSyncNotice(`Recorded Patrol Log (${entry.runAtHk}) locally. Connect Google Sheets to append to Patrol Log!A:F.`);
+        }
+      });
+    },
     createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input)),
     updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch)),
     deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id)),
@@ -304,6 +373,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     uploadCvToDrive: async (file: File, label: string, targetFocus?: string, notes?: string) => {
       await runSyncAction(async () => {
         const uploaded = await uploadCvFileToDrive(file);
+        const extracted = data.careerProfile.atsKeywords.map((k) => k.term);
         localWorkspace.createCvVersion({
           label: label.trim() || file.name,
           fileName: uploaded.name,
@@ -313,7 +383,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           driveUrl: uploaded.webViewLink,
           targetFocus: targetFocus?.trim() || undefined,
           isPrimary: activeCvVersions.length === 0,
-          notes: notes?.trim() || undefined
+          notes: notes?.trim() || undefined,
+          extractedKeywords: extracted.length > 0 ? extracted : undefined
         });
         setSyncNotice(`Uploaded CV "${uploaded.name}" to your Google Drive (Career OS CVs).`);
       });

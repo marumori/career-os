@@ -4,6 +4,8 @@ import {
   CareerProfile,
   CvVersion,
   Opportunity,
+  PatrolGates,
+  PatrolLogEntry,
   WorkspaceData,
   WorkspaceSettings
 } from '../../types';
@@ -17,8 +19,19 @@ const KEYS = {
   actions: 'career_os_v1_actions',
   cvVersions: 'career_os_v2_cv_versions',
   careerProfile: 'career_os_v2_career_profile',
+  patrolLogs: 'career_os_v3_patrol_logs',
   settings: 'career_os_v1_settings'
 } as const;
+
+export const DEFAULT_PATROL_GATES: PatrolGates = {
+  minSalaryHkd: '',
+  minAnnualLeaveDays: '',
+  excludedTitles: '',
+  excludedCompanies: '',
+  excludedConditions: '',
+  permanentOnly: true,
+  maxDaysPosted: 14
+};
 
 export const DEFAULT_CAREER_PROFILE: CareerProfile = {
   fullName: '',
@@ -27,6 +40,9 @@ export const DEFAULT_CAREER_PROFILE: CareerProfile = {
   preferredLocation: 'Hong Kong',
   linkedinUrl: '',
   summary: '',
+  cvRawText: '',
+  atsKeywords: [],
+  patrolGates: DEFAULT_PATROL_GATES,
   updatedAt: new Date(0).toISOString()
 };
 
@@ -57,9 +73,16 @@ export const localWorkspace = {
     const applications = readJson<Application[]>(KEYS.applications, []);
     const actions = readJson<ActionItem[]>(KEYS.actions, []);
     const cvVersions = readJson<CvVersion[]>(KEYS.cvVersions, []);
+    const patrolLogs = readJson<PatrolLogEntry[]>(KEYS.patrolLogs, []);
+    const storedProfile = readJson<Partial<CareerProfile>>(KEYS.careerProfile, {});
     const careerProfile: CareerProfile = {
       ...DEFAULT_CAREER_PROFILE,
-      ...readJson<Partial<CareerProfile>>(KEYS.careerProfile, {})
+      ...storedProfile,
+      atsKeywords: storedProfile.atsKeywords ?? [],
+      patrolGates: {
+        ...DEFAULT_PATROL_GATES,
+        ...(storedProfile.patrolGates ?? {})
+      }
     };
     const storedSettings = readJson<Partial<WorkspaceSettings>>(KEYS.settings, {});
     const settings: WorkspaceSettings = {
@@ -91,10 +114,24 @@ export const localWorkspace = {
       actions,
       cvVersions,
       careerProfile,
+      patrolLogs,
       settings,
       auditLogs: readAuditLogs(),
       lastLoadedAt: new Date().toISOString()
     };
+  },
+
+  appendPatrolLog(entry: PatrolLogEntry): PatrolLogEntry {
+    const existing = readJson<PatrolLogEntry[]>(KEYS.patrolLogs, []);
+    writeJson(KEYS.patrolLogs, [entry, ...existing].slice(0, 200));
+    appendAuditEvent({
+      eventType: 'CREATE',
+      action: `Patrol Log (${entry.result})`,
+      module: 'opportunities',
+      operation: 'patrolLog.append',
+      afterMetadata: { runAtHk: entry.runAtHk, result: entry.result, changes: entry.changes }
+    });
+    return entry;
   },
 
   createOpportunity(
