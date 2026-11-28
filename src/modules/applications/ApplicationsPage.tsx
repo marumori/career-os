@@ -1,0 +1,375 @@
+import React, { useMemo, useState } from 'react';
+import { Edit2, Plus, Search, Trash2 } from 'lucide-react';
+import { Application } from '../../types';
+import { useWorkspace } from '../../hooks/useWorkspace';
+import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
+import { EmptyState, RefreshButton } from '../../components/StateViews';
+
+export const ApplicationsPage: React.FC = () => {
+  const {
+    t,
+    data,
+    activeApplications,
+    createApplication,
+    updateApplication,
+    deleteApplication
+  } = useWorkspace();
+
+  const [query, setQuery] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    company: '',
+    jobTitle: '',
+    linkedOpportunityId: '',
+    status: data.settings.applicationStatuses[0] ?? 'Applied',
+    appliedDate: new Date().toISOString().slice(0, 10),
+    applicationChannel: data.settings.applicationChannels[0] ?? 'Direct',
+    applicationMethod: data.settings.applicationMethods[0] ?? 'Company Website',
+    evidenceSource: data.settings.evidenceSources[0] ?? 'Manual Input',
+    notes: ''
+  });
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return activeApplications;
+    return activeApplications.filter(
+      (a) =>
+        a.company.toLowerCase().includes(q) ||
+        a.jobTitle.toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q)
+    );
+  }, [activeApplications, query]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setForm({
+      company: '',
+      jobTitle: '',
+      linkedOpportunityId: '',
+      status: data.settings.applicationStatuses[0] ?? 'Applied',
+      appliedDate: new Date().toISOString().slice(0, 10),
+      applicationChannel: data.settings.applicationChannels[0] ?? 'Direct',
+      applicationMethod: data.settings.applicationMethods[0] ?? 'Company Website',
+      evidenceSource: data.settings.evidenceSources[0] ?? 'Manual Input',
+      notes: ''
+    });
+  };
+
+  const handleEdit = (app: Application) => {
+    setEditingId(app.id);
+    setForm({
+      company: app.company,
+      jobTitle: app.jobTitle,
+      linkedOpportunityId: app.linkedOpportunityId ?? '',
+      status: app.status,
+      appliedDate: app.appliedDate,
+      applicationChannel: app.applicationChannel,
+      applicationMethod: app.applicationMethod,
+      evidenceSource: app.evidenceSource,
+      notes: app.notes ?? ''
+    });
+    setShowForm(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.company.trim() || !form.jobTitle.trim()) return;
+    const payload = {
+      ...form,
+      linkedOpportunityId: form.linkedOpportunityId.trim() || undefined
+    };
+    if (editingId) {
+      updateApplication(editingId, payload);
+    } else {
+      createApplication(payload);
+    }
+    setShowForm(false);
+    resetForm();
+  };
+
+  const getUrgencyBadge = (app: Application) => {
+    const days = daysSince(app.lastActivityAt);
+    const { warning, urgent } = data.settings.followUpUrgencyDays;
+    if (days >= urgent) {
+      return (
+        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+          {t.applications.urgencyUrgent} ({days} {t.applications.daysSinceActivity})
+        </span>
+      );
+    }
+    if (days >= warning) {
+      return (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+          {t.applications.urgencyWarning} ({days} {t.applications.daysSinceActivity})
+        </span>
+      );
+    }
+    return (
+      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+        {t.applications.urgencyNormal} ({days} {t.applications.daysSinceActivity})
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">{t.applications.title}</h1>
+          <p className="text-sm text-slate-500">{t.applications.subtitle}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <RefreshButton />
+          <button
+            type="button"
+            onClick={() => {
+              resetForm();
+              setShowForm(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 sm:text-sm"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.applications.newItem}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t.common.searchPlaceholder}
+          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
+        />
+      </div>
+
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4 shadow-sm"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.company} *
+              </label>
+              <input
+                required
+                value={form.company}
+                onChange={(e) => setForm({ ...form, company: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.jobTitle} *
+              </label>
+              <input
+                required
+                value={form.jobTitle}
+                onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.common.status}
+              </label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                {data.settings.applicationStatuses.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.appliedDate}
+              </label>
+              <input
+                type="date"
+                value={form.appliedDate}
+                onChange={(e) => setForm({ ...form, appliedDate: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.channel}
+              </label>
+              <select
+                value={form.applicationChannel}
+                onChange={(e) => setForm({ ...form, applicationChannel: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                {data.settings.applicationChannels.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.method}
+              </label>
+              <select
+                value={form.applicationMethod}
+                onChange={(e) => setForm({ ...form, applicationMethod: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                {data.settings.applicationMethods.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.evidenceSource}
+              </label>
+              <select
+                value={form.evidenceSource}
+                onChange={(e) => setForm({ ...form, evidenceSource: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                {data.settings.evidenceSources.map((src) => (
+                  <option key={src} value={src}>{src}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.applications.linkedOpp}
+              </label>
+              <input
+                value={form.linkedOpportunityId}
+                onChange={(e) => setForm({ ...form, linkedOpportunityId: e.target.value })}
+                placeholder="OPP-000001"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              {t.common.notes}
+            </label>
+            <textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white"
+            >
+              {t.common.save}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {filtered.length === 0 ? (
+        <EmptyState />
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((app) => (
+            <div
+              key={app.id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-indigo-600">{app.id}</span>
+                    {app.linkedOpportunityId && (
+                      <span className="font-mono text-[11px] text-slate-400">
+                        ← {app.linkedOpportunityId}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-base font-semibold text-slate-900">{app.jobTitle}</h3>
+                  <div className="text-sm text-slate-600">{app.company}</div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {getUrgencyBadge(app)}
+                  <select
+                    value={app.status}
+                    onChange={(e) => updateApplication(app.id, { status: e.target.value })}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800"
+                  >
+                    {data.settings.applicationStatuses.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3">
+                <div>
+                  <span className="text-slate-400">{t.applications.channel}: </span>
+                  {app.applicationChannel}
+                </div>
+                <div>
+                  <span className="text-slate-400">{t.applications.method}: </span>
+                  {app.applicationMethod}
+                </div>
+                <div>
+                  <span className="text-slate-400">{t.applications.evidenceSource}: </span>
+                  {app.evidenceSource}
+                </div>
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <div className="flex flex-wrap gap-3">
+                  <span>
+                    {t.applications.appliedDate}:{' '}
+                    {formatDateBySetting(app.appliedDate, data.settings.dateFormat)}
+                  </span>
+                  <span>
+                    {t.applications.lastActivity}:{' '}
+                    {formatDateBySetting(app.lastActivityAt, data.settings.dateFormat)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleEdit(app)}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                  >
+                    <Edit2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(t.common.confirmDelete)) {
+                        deleteApplication(app.id);
+                      }
+                    }}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

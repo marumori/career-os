@@ -1,0 +1,8 @@
+name = "career-os"
+compatibility_date = "2026-11-28"
+main = "worker/index.ts"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"

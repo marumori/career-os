@@ -1,0 +1,412 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  ActionItem,
+  Application,
+  GoogleConnectionState,
+  Language,
+  Opportunity,
+  RefreshState,
+  WorkspaceData,
+  WorkspaceSettings
+} from '../types';
+import { DEFAULT_SETTINGS } from '../lib/config/defaults';
+import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
+import { localWorkspace } from '../lib/storage/localWorkspace';
+import { appendAuditEvent } from '../lib/audit/auditService';
+import {
+  completeGoogleOAuthCallback,
+  disconnectGoogleAccount,
+  fetchOAuthConfig,
+  readGoogleConnection,
+  startGoogleOAuth
+} from '../lib/google/oauth';
+import {
+  bindExistingSpreadsheet,
+  createCareerSpreadsheet,
+  pullWorkspaceFromSheets,
+  pushWorkspaceToSheets
+} from '../lib/google/sheetsSync';
+import { createCareerDriveFolder, uploadSnapshotToDrive } from '../lib/google/driveSync';
+
+interface WorkspaceContextValue {
+  data: WorkspaceData;
+  refreshState: RefreshState;
+  errorMessage: string | null;
+  syncNotice: string | null;
+  isSyncing: boolean;
+  oauthConfigured: boolean;
+  googleConnection: GoogleConnectionState;
+  t: Translations;
+  activeOpportunities: Opportunity[];
+  activeApplications: Application[];
+  activeActions: ActionItem[];
+  overdueActionsCount: number;
+  refresh: () => void;
+  clearSyncNotice: () => void;
+  setLanguage: (lang: Language) => void;
+  updateSettings: (patch: Partial<WorkspaceSettings>) => void;
+  createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
+  deleteOpportunity: (id: string) => void;
+  createApplication: (input: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deletedAt'>) => Application | null;
+  updateApplication: (id: string, patch: Partial<Application>) => void;
+  deleteApplication: (id: string) => void;
+  createAction: (input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>) => void;
+  updateAction: (id: string, patch: Partial<ActionItem>) => void;
+  deleteAction: (id: string) => void;
+  exportSnapshot: () => string;
+  connectGoogle: () => Promise<void>;
+  disconnectGoogle: () => Promise<void>;
+  createGoogleSheet: (title?: string) => Promise<void>;
+  bindGoogleSheet: (sheetUrlOrId: string) => Promise<void>;
+  pushToGoogleSheets: () => Promise<void>;
+  pullFromGoogleSheets: () => Promise<void>;
+  createDriveFolder: (folderName?: string) => Promise<void>;
+  backupToGoogleDrive: () => Promise<void>;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+const EMPTY_WORKSPACE: WorkspaceData = {
+  opportunities: [],
+  applications: [],
+  actions: [],
+  auditLogs: [],
+  settings: DEFAULT_SETTINGS,
+  lastLoadedAt: new Date().toISOString()
+};
+
+export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [data, setData] = useState<WorkspaceData>(EMPTY_WORKSPACE);
+  const [refreshState, setRefreshState] = useState<RefreshState>('loading');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [oauthConfigured, setOauthConfigured] = useState(false);
+  const [googleConnection, setGoogleConnection] = useState<GoogleConnectionState>(() =>
+    readGoogleConnection()
+  );
+
+  const load = useCallback((trigger: 'init' | 'refresh') => {
+    setRefreshState('loading');
+    setErrorMessage(null);
+    try {
+      const loaded = localWorkspace.loadAll(trigger);
+      setData(loaded);
+      setRefreshState('success');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to load Local Workspace');
+      setRefreshState('error');
+    }
+  }, []);
+
+  const reloadSilently = useCallback(() => {
+    try {
+      const loaded = localWorkspace.loadAll('init');
+      setData(loaded);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Storage write verification failed');
+    }
+  }, []);
+
+  useEffect(() => {
+    load('init');
+  }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    fetchOAuthConfig().then((cfg) => {
+      if (active) setOauthConfigured(cfg.configured);
+    });
+
+    const url = new URL(window.location.href);
+    const oauthCode = url.searchParams.get('code');
+    const oauthState = url.searchParams.get('state');
+    const oauthError = url.searchParams.get('error');
+
+    if (oauthError) {
+      setErrorMessage(`Google OAuth cancelled or denied: ${oauthError}`);
+      window.history.replaceState({}, '', '/');
+      return () => {
+        active = false;
+      };
+    }
+
+    if (oauthCode) {
+      setIsSyncing(true);
+      completeGoogleOAuthCallback(oauthCode, oauthState)
+        .then((conn) => {
+          if (!active) return;
+          setGoogleConnection(conn);
+          appendAuditEvent({
+            eventType: 'CONNECT',
+            action: 'Connected Google Account (PKCE)',
+            module: 'integrations',
+            operation: 'google.oauth.connect',
+            dataSource: 'google_sheets',
+            afterMetadata: { userEmail: conn.userEmail ?? 'unknown' }
+          });
+          setSyncNotice(
+            conn.userEmail
+              ? `Connected Google account: ${conn.userEmail}`
+              : 'Connected Google account successfully.'
+          );
+          reloadSilently();
+        })
+        .catch((err) => {
+          if (!active) return;
+          const msg = err instanceof Error ? err.message : 'Google OAuth callback failed';
+          setErrorMessage(msg);
+          appendAuditEvent({
+            eventType: 'ERROR',
+            action: 'Google OAuth Connection Failed',
+            module: 'integrations',
+            operation: 'google.oauth.connect',
+            result: 'ERROR',
+            errorCode: 'OAUTH_CALLBACK_FAILED'
+          });
+          reloadSilently();
+        })
+        .finally(() => {
+          if (active) setIsSyncing(false);
+          window.history.replaceState({}, '', '/');
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [reloadSilently]);
+
+  const safeRun = useCallback((fn: () => void) => {
+    setErrorMessage(null);
+    try {
+      fn();
+      reloadSilently();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Operation failed');
+    }
+  }, [reloadSilently]);
+
+  const runSyncAction = useCallback(
+    async (fn: () => Promise<void>) => {
+      setErrorMessage(null);
+      setSyncNotice(null);
+      setIsSyncing(true);
+      try {
+        await fn();
+        setGoogleConnection(readGoogleConnection());
+        reloadSilently();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Google sync operation failed';
+        setErrorMessage(msg);
+        appendAuditEvent({
+          eventType: 'ERROR',
+          action: 'Google Sync Error',
+          module: 'integrations',
+          operation: 'google.sync',
+          result: 'ERROR',
+          dataSource: 'google_sheets',
+          afterMetadata: { message: msg }
+        });
+        reloadSilently();
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [reloadSilently]
+  );
+
+  const activeOpportunities = useMemo(
+    () => data.opportunities.filter((o) => !o.deletedAt),
+    [data.opportunities]
+  );
+
+  const activeApplications = useMemo(
+    () => data.applications.filter((a) => !a.deletedAt),
+    [data.applications]
+  );
+
+  const activeActions = useMemo(
+    () => data.actions.filter((a) => !a.deletedAt),
+    [data.actions]
+  );
+
+  const overdueActionsCount = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return activeActions.filter(
+      (a) => a.status !== 'Completed' && a.dueDate && a.dueDate < today
+    ).length;
+  }, [activeActions]);
+
+  const value: WorkspaceContextValue = {
+    data,
+    refreshState,
+    errorMessage,
+    syncNotice,
+    isSyncing,
+    oauthConfigured,
+    googleConnection,
+    t: TRANSLATIONS[data.settings.language],
+    activeOpportunities,
+    activeApplications,
+    activeActions,
+    overdueActionsCount,
+    refresh: () => load('refresh'),
+    clearSyncNotice: () => setSyncNotice(null),
+    setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language })),
+    updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch)),
+    createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input)),
+    updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch)),
+    deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id)),
+    createApplication: (input) => {
+      setErrorMessage(null);
+      try {
+        const created = localWorkspace.createApplication(input);
+        reloadSilently();
+        return created;
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to create application');
+        return null;
+      }
+    },
+    updateApplication: (id, patch) => safeRun(() => localWorkspace.updateApplication(id, patch)),
+    deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id)),
+    createAction: (input) => safeRun(() => localWorkspace.createAction(input)),
+    updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch)),
+    deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id)),
+    exportSnapshot: () => {
+      const json = localWorkspace.exportSnapshot();
+      reloadSilently();
+      return json;
+    },
+    connectGoogle: async () => {
+      await runSyncAction(async () => {
+        await startGoogleOAuth();
+      });
+    },
+    disconnectGoogle: async () => {
+      await runSyncAction(async () => {
+        const next = await disconnectGoogleAccount();
+        setGoogleConnection(next);
+        appendAuditEvent({
+          eventType: 'DISCONNECT',
+          action: 'Disconnected Google Account',
+          module: 'integrations',
+          operation: 'google.oauth.disconnect',
+          dataSource: 'google_sheets'
+        });
+        setSyncNotice('Disconnected Google account. Local data remains intact.');
+      });
+    },
+    createGoogleSheet: async (title?: string) => {
+      await runSyncAction(async () => {
+        const created = await createCareerSpreadsheet(title || 'Career OS Workspace');
+        appendAuditEvent({
+          eventType: 'CONNECT',
+          action: 'Created Career OS Google Sheet',
+          module: 'integrations',
+          operation: 'google.sheets.create',
+          dataSource: 'google_sheets',
+          afterMetadata: { spreadsheetId: created.spreadsheetId, title: created.spreadsheetTitle }
+        });
+        setSyncNotice(`Created Google Sheet "${created.spreadsheetTitle}".`);
+      });
+    },
+    bindGoogleSheet: async (sheetUrlOrId: string) => {
+      await runSyncAction(async () => {
+        const bound = await bindExistingSpreadsheet(sheetUrlOrId);
+        appendAuditEvent({
+          eventType: 'CONNECT',
+          action: 'Bound Existing Google Sheet',
+          module: 'integrations',
+          operation: 'google.sheets.bind',
+          dataSource: 'google_sheets',
+          afterMetadata: { spreadsheetId: bound.spreadsheetId, title: bound.spreadsheetTitle }
+        });
+        setSyncNotice(`Connected to Google Sheet "${bound.spreadsheetTitle}".`);
+      });
+    },
+    pushToGoogleSheets: async () => {
+      await runSyncAction(async () => {
+        const conn = readGoogleConnection();
+        if (!conn.spreadsheetId) {
+          throw new Error('Create or connect a Google Sheet first.');
+        }
+        const latest = localWorkspace.loadAll('init');
+        const res = await pushWorkspaceToSheets(conn.spreadsheetId, latest);
+        appendAuditEvent({
+          eventType: 'EXPORT',
+          action: 'Push Workspace to Google Sheets',
+          module: 'integrations',
+          operation: 'google.sheets.push',
+          dataSource: 'google_sheets',
+          afterMetadata: {
+            opportunities: res.opportunitiesCount,
+            applications: res.applicationsCount,
+            actions: res.actionsCount
+          }
+        });
+        setSyncNotice(
+          `Pushed ${res.opportunitiesCount} opportunities, ${res.applicationsCount} applications, and ${res.actionsCount} actions to Google Sheets.`
+        );
+      });
+    },
+    pullFromGoogleSheets: async () => {
+      await runSyncAction(async () => {
+        const conn = readGoogleConnection();
+        if (!conn.spreadsheetId) {
+          throw new Error('Create or connect a Google Sheet first.');
+        }
+        const remote = await pullWorkspaceFromSheets(conn.spreadsheetId);
+        const merged = localWorkspace.mergeFromRemote(remote);
+        setSyncNotice(
+          `Pulled & merged from Google Sheets (${merged.opportunities} opportunities, ${merged.applications} applications, ${merged.actions} actions).`
+        );
+      });
+    },
+    createDriveFolder: async (folderName?: string) => {
+      await runSyncAction(async () => {
+        const folder = await createCareerDriveFolder(folderName || 'Career OS Backups');
+        appendAuditEvent({
+          eventType: 'CONNECT',
+          action: 'Created Google Drive Backup Folder',
+          module: 'integrations',
+          operation: 'google.drive.createFolder',
+          dataSource: 'google_drive',
+          afterMetadata: { folderId: folder.folderId, folderName: folder.folderName }
+        });
+        setSyncNotice(`Created Google Drive folder "${folder.folderName}".`);
+      });
+    },
+    backupToGoogleDrive: async () => {
+      await runSyncAction(async () => {
+        const conn = readGoogleConnection();
+        let folderId = conn.driveFolderId;
+        if (!folderId) {
+          const created = await createCareerDriveFolder('Career OS Backups');
+          folderId = created.folderId;
+        }
+        const snapshot = localWorkspace.exportSnapshot();
+        const uploaded = await uploadSnapshotToDrive(folderId, snapshot);
+        appendAuditEvent({
+          eventType: 'EXPORT',
+          action: 'Backup JSON Snapshot to Google Drive',
+          module: 'integrations',
+          operation: 'google.drive.backup',
+          dataSource: 'google_drive',
+          afterMetadata: { fileId: uploaded.fileId, fileName: uploaded.fileName }
+        });
+        setSyncNotice(`Uploaded backup "${uploaded.fileName}" to Google Drive.`);
+      });
+    }
+  };
+
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+};
+
+export function useWorkspace(): WorkspaceContextValue {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error('useWorkspace must be used within WorkspaceProvider');
+  return ctx;
+}
