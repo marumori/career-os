@@ -1,6 +1,8 @@
 import {
   ActionItem,
   Application,
+  CareerProfile,
+  CvVersion,
   Opportunity,
   WorkspaceData,
   WorkspaceSettings
@@ -13,8 +15,20 @@ const KEYS = {
   opportunities: 'career_os_v1_opportunities',
   applications: 'career_os_v1_applications',
   actions: 'career_os_v1_actions',
+  cvVersions: 'career_os_v2_cv_versions',
+  careerProfile: 'career_os_v2_career_profile',
   settings: 'career_os_v1_settings'
 } as const;
+
+export const DEFAULT_CAREER_PROFILE: CareerProfile = {
+  fullName: '',
+  headline: '',
+  targetRoles: '',
+  preferredLocation: 'Hong Kong',
+  linkedinUrl: '',
+  summary: '',
+  updatedAt: new Date(0).toISOString()
+};
 
 function readJson<T>(key: string, fallback: T): T {
   const raw = localStorage.getItem(key);
@@ -42,6 +56,11 @@ export const localWorkspace = {
     const opportunities = readJson<Opportunity[]>(KEYS.opportunities, []);
     const applications = readJson<Application[]>(KEYS.applications, []);
     const actions = readJson<ActionItem[]>(KEYS.actions, []);
+    const cvVersions = readJson<CvVersion[]>(KEYS.cvVersions, []);
+    const careerProfile: CareerProfile = {
+      ...DEFAULT_CAREER_PROFILE,
+      ...readJson<Partial<CareerProfile>>(KEYS.careerProfile, {})
+    };
     const storedSettings = readJson<Partial<WorkspaceSettings>>(KEYS.settings, {});
     const settings: WorkspaceSettings = {
       ...DEFAULT_SETTINGS,
@@ -61,7 +80,8 @@ export const localWorkspace = {
       afterMetadata: {
         opportunitiesCount: opportunities.filter((o) => !o.deletedAt).length,
         applicationsCount: applications.filter((a) => !a.deletedAt).length,
-        actionsCount: actions.filter((a) => !a.deletedAt).length
+        actionsCount: actions.filter((a) => !a.deletedAt).length,
+        cvVersionsCount: cvVersions.filter((c) => !c.deletedAt).length
       }
     });
 
@@ -69,6 +89,8 @@ export const localWorkspace = {
       opportunities,
       applications,
       actions,
+      cvVersions,
+      careerProfile,
       settings,
       auditLogs: readAuditLogs(),
       lastLoadedAt: new Date().toISOString()
@@ -165,6 +187,7 @@ export const localWorkspace = {
         company: record.company,
         jobTitle: record.jobTitle,
         status: record.status,
+        cvVersionId: record.cvVersionId ?? null,
         linkedOpportunityId: record.linkedOpportunityId ?? null
       }
     });
@@ -289,6 +312,108 @@ export const localWorkspace = {
     });
   },
 
+  createCvVersion(
+    input: Omit<CvVersion, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>
+  ): CvVersion {
+    const now = new Date().toISOString();
+    const existing = readJson<CvVersion[]>(KEYS.cvVersions, []);
+    const shouldBePrimary = input.isPrimary || existing.filter((c) => !c.deletedAt).length === 0;
+    const record: CvVersion = {
+      ...input,
+      id: generateRecordId('CV'),
+      isPrimary: shouldBePrimary,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null
+    };
+    const nextList = shouldBePrimary
+      ? existing.map((c) => ({ ...c, isPrimary: false }))
+      : existing;
+    writeJson(KEYS.cvVersions, [record, ...nextList]);
+    appendAuditEvent({
+      eventType: 'CREATE',
+      action: 'Register CV Version',
+      module: 'career',
+      recordId: record.id,
+      operation: 'cv.create',
+      dataSource: record.driveFileId ? 'google_drive' : 'local_workspace',
+      afterMetadata: { label: record.label, fileName: record.fileName, source: record.source }
+    });
+    return record;
+  },
+
+  updateCvVersion(id: string, patch: Partial<CvVersion>): CvVersion {
+    const list = readJson<CvVersion[]>(KEYS.cvVersions, []);
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx === -1) throw new Error(`CV ${id} not found`);
+    const before = list[idx];
+    const now = new Date().toISOString();
+    const updated: CvVersion = {
+      ...before,
+      ...patch,
+      id: before.id,
+      updatedAt: now
+    };
+    const nextList = list.map((item, i) => {
+      if (i === idx) return updated;
+      if (patch.isPrimary) return { ...item, isPrimary: false };
+      return item;
+    });
+    writeJson(KEYS.cvVersions, nextList);
+    appendAuditEvent({
+      eventType: 'UPDATE',
+      action: 'Update CV Version',
+      module: 'career',
+      recordId: id,
+      operation: 'cv.update',
+      afterMetadata: { label: updated.label, isPrimary: updated.isPrimary }
+    });
+    return updated;
+  },
+
+  softDeleteCvVersion(id: string): void {
+    const list = readJson<CvVersion[]>(KEYS.cvVersions, []);
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx === -1) throw new Error(`CV ${id} not found`);
+    const before = list[idx];
+    list[idx] = {
+      ...before,
+      isPrimary: false,
+      deletedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    writeJson(KEYS.cvVersions, list);
+    appendAuditEvent({
+      eventType: 'DELETE',
+      action: 'Soft Delete CV Version',
+      module: 'career',
+      recordId: id,
+      operation: 'cv.softDelete',
+      beforeMetadata: { label: before.label, fileName: before.fileName }
+    });
+  },
+
+  updateCareerProfile(patch: Partial<CareerProfile>): CareerProfile {
+    const current: CareerProfile = {
+      ...DEFAULT_CAREER_PROFILE,
+      ...readJson<Partial<CareerProfile>>(KEYS.careerProfile, {})
+    };
+    const updated: CareerProfile = {
+      ...current,
+      ...patch,
+      updatedAt: new Date().toISOString()
+    };
+    writeJson(KEYS.careerProfile, updated);
+    appendAuditEvent({
+      eventType: 'UPDATE',
+      action: 'Update Career Profile',
+      module: 'career',
+      operation: 'careerProfile.update',
+      afterMetadata: { targetRoles: updated.targetRoles, preferredLocation: updated.preferredLocation }
+    });
+    return updated;
+  },
+
   updateSettings(patch: Partial<WorkspaceSettings>): WorkspaceSettings {
     const current = readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS);
     const updated: WorkspaceSettings = {
@@ -320,6 +445,8 @@ export const localWorkspace = {
       opportunities: readJson<Opportunity[]>(KEYS.opportunities, []),
       applications: readJson<Application[]>(KEYS.applications, []),
       actions: readJson<ActionItem[]>(KEYS.actions, []),
+      cvVersions: readJson<CvVersion[]>(KEYS.cvVersions, []),
+      careerProfile: readJson<CareerProfile>(KEYS.careerProfile, DEFAULT_CAREER_PROFILE),
       settings: readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS)
     };
     appendAuditEvent({
@@ -330,7 +457,8 @@ export const localWorkspace = {
       afterMetadata: {
         opportunities: data.opportunities.length,
         applications: data.applications.length,
-        actions: data.actions.length
+        actions: data.actions.length,
+        cvVersions: data.cvVersions.length
       }
     });
     return JSON.stringify(data, null, 2);

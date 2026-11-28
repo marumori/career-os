@@ -1,6 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, Plus, Search, Trash2, Edit2 } from 'lucide-react';
-import { Opportunity } from '../../types';
+import {
+  ArrowUpRight,
+  Check,
+  Edit2,
+  ExternalLink,
+  Globe,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2
+} from 'lucide-react';
+import { LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { EmptyState, RefreshButton } from '../../components/StateViews';
 
@@ -15,9 +26,25 @@ export const OpportunitiesPage: React.FC = () => {
     createApplication
   } = useWorkspace();
 
+  const isZh = data.settings.language === 'zh-HK';
+
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  // LinkedIn Live Job Crawler state
+  const [liKeywords, setLiKeywords] = useState(
+    data.careerProfile.targetRoles || 'Technology Risk'
+  );
+  const [liLocation, setLiLocation] = useState(
+    data.careerProfile.preferredLocation || 'Hong Kong'
+  );
+  const [liTimeRange, setLiTimeRange] = useState('r604800'); // Past 7 days default
+  const [liLoading, setLiLoading] = useState(false);
+  const [liJobs, setLiJobs] = useState<LinkedInJobListing[]>([]);
+  const [liError, setLiError] = useState<string | null>(null);
+  const [liSearchUrl, setLiSearchUrl] = useState<string | null>(null);
+  const [liHasSearched, setLiHasSearched] = useState(false);
 
   const [form, setForm] = useState({
     company: '',
@@ -42,6 +69,68 @@ export const OpportunitiesPage: React.FC = () => {
         o.id.toLowerCase().includes(q)
     );
   }, [activeOpportunities, query]);
+
+  const savedJobKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const opp of activeOpportunities) {
+      if (opp.requisitionId) set.add(opp.requisitionId);
+      if (opp.canonicalUrl) set.add(opp.canonicalUrl.split('?')[0]);
+    }
+    return set;
+  }, [activeOpportunities]);
+
+  const handleCrawlLinkedIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!liKeywords.trim()) return;
+    setLiLoading(true);
+    setLiError(null);
+    setLiHasSearched(true);
+
+    try {
+      const params = new URLSearchParams({
+        keywords: liKeywords.trim(),
+        location: liLocation.trim() || 'Hong Kong',
+        start: '0'
+      });
+      if (liTimeRange) params.set('f_TPR', liTimeRange);
+
+      const res = await fetch(`/api/jobs/linkedin?${params.toString()}`, { cache: 'no-store' });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        jobs?: LinkedInJobListing[];
+        searchUrl?: string;
+        message?: string;
+      };
+
+      setLiSearchUrl(body.searchUrl ?? null);
+      if (!body.ok) {
+        setLiJobs([]);
+        setLiError(body.message ?? 'Unable to fetch LinkedIn jobs right now.');
+      } else {
+        setLiJobs(body.jobs ?? []);
+      }
+    } catch (err) {
+      setLiError(err instanceof Error ? err.message : 'Network error fetching LinkedIn jobs.');
+      setLiJobs([]);
+    } finally {
+      setLiLoading(false);
+    }
+  };
+
+  const handleSaveLinkedInJob = (job: LinkedInJobListing) => {
+    createOpportunity({
+      company: job.company,
+      jobTitle: job.jobTitle,
+      opportunityType: data.settings.opportunityTypes[0] ?? 'Permanent',
+      jobSource: 'LinkedIn',
+      location: job.location || liLocation || 'Hong Kong',
+      salaryRange: job.salaryRange,
+      requisitionId: `LI-${job.jobId}`,
+      canonicalUrl: job.canonicalUrl,
+      status: 'Evaluating',
+      notes: job.postedDate ? `LinkedIn posted: ${job.postedDate}` : undefined
+    });
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -95,6 +184,7 @@ export const OpportunitiesPage: React.FC = () => {
 
   const handleConfirmApplied = (opp: Opportunity) => {
     if (!window.confirm(t.opportunities.convertConfirm)) return;
+    const primaryCv = data.cvVersions.find((c) => !c.deletedAt && c.isPrimary);
     const createdApp = createApplication({
       linkedOpportunityId: opp.id,
       company: opp.company,
@@ -105,6 +195,7 @@ export const OpportunitiesPage: React.FC = () => {
       applicationChannel: data.settings.applicationChannels[0] ?? 'Direct',
       applicationMethod: data.settings.applicationMethods[0] ?? 'Company Website',
       evidenceSource: data.settings.evidenceSources[0] ?? 'Manual Input',
+      cvVersionId: primaryCv?.id,
       notes: opp.notes
     });
     if (createdApp) {
@@ -130,6 +221,147 @@ export const OpportunitiesPage: React.FC = () => {
             <span>{t.opportunities.newItem}</span>
           </button>
         </div>
+      </div>
+
+      {/* LinkedIn Live Job Crawler */}
+      <div className="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                {isZh ? 'LinkedIn 職缺即時爬蟲' : 'LinkedIn Live Job Crawler'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {isZh
+                  ? '直接從 LinkedIn 公開職缺頁抓取最新職位，免手動複製貼上。'
+                  : 'Crawl live public LinkedIn job postings directly and save them in one click.'}
+              </p>
+            </div>
+          </div>
+          {liSearchUrl && (
+            <a
+              href={liSearchUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
+            >
+              <span>{isZh ? '在 LinkedIn 開啟搜尋' : 'Open on LinkedIn'}</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
+
+        <form onSubmit={handleCrawlLinkedIn} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-12">
+          <input
+            type="text"
+            value={liKeywords}
+            onChange={(e) => setLiKeywords(e.target.value)}
+            placeholder={isZh ? '職位關鍵字（例：Technology Risk）' : 'Keywords (e.g. Technology Risk)'}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs sm:col-span-5"
+          />
+          <input
+            type="text"
+            value={liLocation}
+            onChange={(e) => setLiLocation(e.target.value)}
+            placeholder={isZh ? '地點（例：Hong Kong）' : 'Location (e.g. Hong Kong)'}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs sm:col-span-3"
+          />
+          <select
+            value={liTimeRange}
+            onChange={(e) => setLiTimeRange(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
+          >
+            <option value="">{isZh ? '任何時間' : 'Any time'}</option>
+            <option value="r86400">{isZh ? '過去 24 小時' : 'Past 24h'}</option>
+            <option value="r604800">{isZh ? '過去 7 天' : 'Past 7 days'}</option>
+            <option value="r2592000">{isZh ? '過去 30 天' : 'Past 30 days'}</option>
+          </select>
+          <button
+            type="submit"
+            disabled={liLoading || !liKeywords.trim()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 sm:col-span-2"
+          >
+            {liLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+            <span>{isZh ? '即時抓取' : 'Crawl Jobs'}</span>
+          </button>
+        </form>
+
+        {liError && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span>{liError}</span>
+            {liSearchUrl && (
+              <a
+                href={liSearchUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-indigo-700 underline"
+              >
+                {isZh ? '前往 LinkedIn 查看' : 'Open LinkedIn Search'}
+              </a>
+            )}
+          </div>
+        )}
+
+        {liJobs.length > 0 && (
+          <div className="mt-3 max-h-80 space-y-2 overflow-y-auto border-t border-slate-100 pt-3">
+            <div className="text-[11px] font-medium text-slate-500">
+              {isZh ? `共抓取到 ${liJobs.length} 個 LinkedIn 職缺：` : `Fetched ${liJobs.length} LinkedIn jobs:`}
+            </div>
+            {liJobs.map((job) => {
+              const isSaved =
+                savedJobKeys.has(`LI-${job.jobId}`) || savedJobKeys.has(job.canonicalUrl);
+              return (
+                <div
+                  key={job.jobId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={job.canonicalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate font-semibold text-slate-900 hover:text-indigo-600 hover:underline"
+                      >
+                        {job.jobTitle}
+                      </a>
+                      <ExternalLink className="h-3 w-3 shrink-0 text-slate-400" />
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {job.company} · {job.location}
+                      {job.postedDate ? ` · ${job.postedDate}` : ''}
+                      {job.salaryRange ? ` · ${job.salaryRange}` : ''}
+                    </div>
+                  </div>
+                  {isSaved ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{isZh ? '已加入機會' : 'Saved'}</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveLinkedInJob(job)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{isZh ? '加入職位機會' : 'Save Opportunity'}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {liHasSearched && !liLoading && !liError && liJobs.length === 0 && (
+          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+            {isZh ? '找不到符合條件的公開職缺，可嘗試放寬關鍵字或時間範圍。' : 'No public jobs matched. Try broader keywords or time range.'}
+          </div>
+        )}
       </div>
 
       <div className="relative">
@@ -306,6 +538,20 @@ export const OpportunitiesPage: React.FC = () => {
                     <>
                       <span>·</span>
                       <span>{data.settings.currency} {opp.salaryRange}</span>
+                    </>
+                  )}
+                  {opp.canonicalUrl && (
+                    <>
+                      <span>·</span>
+                      <a
+                        href={opp.canonicalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-indigo-600 hover:underline"
+                      >
+                        <span>URL</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
                     </>
                   )}
                 </div>

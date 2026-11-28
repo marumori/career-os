@@ -1,5 +1,15 @@
 import React from 'react';
-import { ArrowRight, Briefcase, CheckSquare, Compass, History } from 'lucide-react';
+import {
+  ArrowRight,
+  Briefcase,
+  CheckCircle2,
+  CheckSquare,
+  Circle,
+  Compass,
+  FileText,
+  History,
+  Plug
+} from 'lucide-react';
 import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { formatDateBySetting } from '../../lib/config/defaults';
@@ -10,11 +20,15 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     t,
     data,
     refreshState,
+    googleConnection,
     activeOpportunities,
     activeApplications,
     activeActions,
+    activeCvVersions,
     overdueActionsCount
   } = useWorkspace();
+
+  const isZh = data.settings.language === 'zh-HK';
 
   if (refreshState === 'loading' && data.auditLogs.length === 0) {
     return <LoadingState />;
@@ -24,6 +38,41 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     .filter((a) => a.status !== 'Completed')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
     .slice(0, 5);
+
+  const onboardingSteps = [
+    {
+      done: googleConnection.connected && googleConnection.sheetsConnected,
+      title: isZh ? '1. 連接 Google 帳戶並建立試算表' : '1. Connect Google & Create Sheet',
+      desc: isZh
+        ? '開啟雲端同步與 Google Drive 備份，換裝置也不遺失資料。'
+        : 'Enable cloud sync and Google Drive backups across devices.',
+      cta: isZh ? '前往外部整合' : 'Open Integrations',
+      target: 'integrations' as ModuleId,
+      icon: Plug
+    },
+    {
+      done: activeCvVersions.length > 0,
+      title: isZh ? '2. 上傳 CV 至 Google Drive 或掛接履歷' : '2. Upload or Link Your First CV',
+      desc: isZh
+        ? '建立 CV 版本庫（CV-001），投遞申請時可直接記錄使用版本。'
+        : 'Build your CV registry so every application tracks which CV you sent.',
+      cta: isZh ? '前往個人職涯與 CV' : 'Open My Career & CV',
+      target: 'career' as ModuleId,
+      icon: FileText
+    },
+    {
+      done: activeOpportunities.length > 0,
+      title: isZh ? '3. 用 LinkedIn 爬蟲抓取第一個職位機會' : '3. Crawl Your First LinkedIn Job',
+      desc: isZh
+        ? '直接輸入關鍵字即時抓取 LinkedIn 職缺並一鍵收藏到工作空間。'
+        : 'Search live LinkedIn postings by keyword and save roles in one click.',
+      cta: isZh ? '前往職位機會' : 'Open Opportunities',
+      target: 'opportunities' as ModuleId,
+      icon: Compass
+    }
+  ];
+
+  const completedOnboardingCount = onboardingSteps.filter((s) => s.done).length;
 
   const cards = [
     {
@@ -41,18 +90,18 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
       tone: 'text-emerald-600 bg-emerald-50'
     },
     {
+      label: isZh ? 'CV 版本庫 (CV)' : 'CV Versions (CV)',
+      value: activeCvVersions.length,
+      icon: FileText,
+      target: 'career' as ModuleId,
+      tone: 'text-sky-600 bg-sky-50'
+    },
+    {
       label: t.overview.overdueActions,
       value: overdueActionsCount,
       icon: CheckSquare,
       target: 'actions' as ModuleId,
       tone: overdueActionsCount > 0 ? 'text-rose-600 bg-rose-50' : 'text-slate-600 bg-slate-100'
-    },
-    {
-      label: t.overview.auditEvents,
-      value: data.auditLogs.length,
-      icon: History,
-      target: 'sync-audit' as ModuleId,
-      tone: 'text-amber-600 bg-amber-50'
     }
   ];
 
@@ -65,6 +114,71 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
         </div>
         <RefreshButton />
       </div>
+
+      {/* 3-Step Guided Onboarding */}
+      {completedOnboardingCount < onboardingSteps.length && (
+        <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                {isZh ? '快速開始指南（3 步啟用 Career OS）' : 'Getting Started (3 Steps to Launch Career OS)'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {isZh
+                  ? '完成這三步後即可開始用 LinkedIn 抓職缺並同步到你的 Google Sheets。'
+                  : 'Complete these 3 steps to crawl LinkedIn jobs and sync with Google Sheets.'}
+              </p>
+            </div>
+            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+              {completedOnboardingCount} / {onboardingSteps.length} {isZh ? '已完成' : 'Done'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {onboardingSteps.map((step) => (
+              <div
+                key={step.title}
+                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
+                  step.done
+                    ? 'border-emerald-200 bg-emerald-50/50'
+                    : 'border-slate-200 bg-slate-50/60 hover:border-indigo-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start gap-2">
+                    {step.done ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    ) : (
+                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                    )}
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">{step.title}</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{step.desc}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  {step.done ? (
+                    <span className="text-[11px] font-semibold text-emerald-700">
+                      {isZh ? '已完成 ✓' : 'Completed ✓'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(step.target)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                    >
+                      <span>{step.cta}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((card) => {
@@ -124,9 +238,25 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
         )}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-100/70 p-4 text-xs text-slate-600">
-        <div className="font-semibold text-slate-800">{t.overview.quickStartTitle}</div>
-        <p className="mt-1">{t.overview.quickStartDesc}</p>
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-100/70 p-4 text-xs text-slate-600">
+        <div>
+          <div className="font-semibold text-slate-800">
+            {isZh ? '審計與同步紀錄 (Zero-Custody)' : 'Audit & Sync Log (Zero-Custody)'}
+          </div>
+          <p className="mt-0.5">
+            {isZh
+              ? `目前共記錄 ${data.auditLogs.length} 筆操作事件。`
+              : `${data.auditLogs.length} workspace audit events recorded.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('sync-audit')}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <History className="h-3.5 w-3.5" />
+          <span>{t.modules['sync-audit']}</span>
+        </button>
       </div>
     </div>
   );

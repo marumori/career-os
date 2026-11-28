@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import {
   ActionItem,
   Application,
+  CareerProfile,
+  CvVersion,
   GoogleConnectionState,
   Language,
   Opportunity,
@@ -11,7 +13,7 @@ import {
 } from '../types';
 import { DEFAULT_SETTINGS } from '../lib/config/defaults';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
-import { localWorkspace } from '../lib/storage/localWorkspace';
+import { DEFAULT_CAREER_PROFILE, localWorkspace } from '../lib/storage/localWorkspace';
 import { appendAuditEvent } from '../lib/audit/auditService';
 import {
   completeGoogleOAuthCallback,
@@ -26,7 +28,14 @@ import {
   pullWorkspaceFromSheets,
   pushWorkspaceToSheets
 } from '../lib/google/sheetsSync';
-import { createCareerDriveFolder, uploadSnapshotToDrive } from '../lib/google/driveSync';
+import {
+  createCareerDriveFolder,
+  DriveFileSummary,
+  listDriveCvFiles,
+  parseDriveFileId,
+  uploadCvFileToDrive,
+  uploadSnapshotToDrive
+} from '../lib/google/driveSync';
 
 interface WorkspaceContextValue {
   data: WorkspaceData;
@@ -40,11 +49,13 @@ interface WorkspaceContextValue {
   activeOpportunities: Opportunity[];
   activeApplications: Application[];
   activeActions: ActionItem[];
+  activeCvVersions: CvVersion[];
   overdueActionsCount: number;
   refresh: () => void;
   clearSyncNotice: () => void;
   setLanguage: (lang: Language) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
+  updateCareerProfile: (patch: Partial<CareerProfile>) => void;
   createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   deleteOpportunity: (id: string) => void;
@@ -54,6 +65,12 @@ interface WorkspaceContextValue {
   createAction: (input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>) => void;
   updateAction: (id: string, patch: Partial<ActionItem>) => void;
   deleteAction: (id: string) => void;
+  uploadCvToDrive: (file: File, label: string, targetFocus?: string, notes?: string) => Promise<void>;
+  linkDriveCv: (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => void;
+  importDriveCvFile: (file: DriveFileSummary, label?: string) => void;
+  listDriveCvs: () => Promise<DriveFileSummary[]>;
+  updateCvVersion: (id: string, patch: Partial<CvVersion>) => void;
+  deleteCvVersion: (id: string) => void;
   exportSnapshot: () => string;
   connectGoogle: () => Promise<void>;
   disconnectGoogle: () => Promise<void>;
@@ -71,6 +88,8 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   opportunities: [],
   applications: [],
   actions: [],
+  cvVersions: [],
+  careerProfile: DEFAULT_CAREER_PROFILE,
   auditLogs: [],
   settings: DEFAULT_SETTINGS,
   lastLoadedAt: new Date().toISOString()
@@ -232,6 +251,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [data.actions]
   );
 
+  const activeCvVersions = useMemo(
+    () => data.cvVersions.filter((c) => !c.deletedAt),
+    [data.cvVersions]
+  );
+
   const overdueActionsCount = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     return activeActions.filter(
@@ -251,11 +275,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     activeOpportunities,
     activeApplications,
     activeActions,
+    activeCvVersions,
     overdueActionsCount,
     refresh: () => load('refresh'),
     clearSyncNotice: () => setSyncNotice(null),
     setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language })),
     updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch)),
+    updateCareerProfile: (patch) => safeRun(() => localWorkspace.updateCareerProfile(patch)),
     createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input)),
     updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch)),
     deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id)),
@@ -275,6 +301,64 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     createAction: (input) => safeRun(() => localWorkspace.createAction(input)),
     updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch)),
     deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id)),
+    uploadCvToDrive: async (file: File, label: string, targetFocus?: string, notes?: string) => {
+      await runSyncAction(async () => {
+        const uploaded = await uploadCvFileToDrive(file);
+        localWorkspace.createCvVersion({
+          label: label.trim() || file.name,
+          fileName: uploaded.name,
+          mimeType: uploaded.mimeType,
+          source: 'google_drive_upload',
+          driveFileId: uploaded.id,
+          driveUrl: uploaded.webViewLink,
+          targetFocus: targetFocus?.trim() || undefined,
+          isPrimary: activeCvVersions.length === 0,
+          notes: notes?.trim() || undefined
+        });
+        setSyncNotice(`Uploaded CV "${uploaded.name}" to your Google Drive (Career OS CVs).`);
+      });
+    },
+    linkDriveCv: (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => {
+      safeRun(() => {
+        const fileId = parseDriveFileId(driveUrlOrId);
+        const trimmedUrl = driveUrlOrId.trim();
+        const driveUrl = trimmedUrl.startsWith('http')
+          ? trimmedUrl
+          : fileId
+            ? `https://drive.google.com/file/d/${fileId}/view`
+            : undefined;
+        localWorkspace.createCvVersion({
+          label: label.trim() || fileName?.trim() || 'Linked CV',
+          fileName: fileName?.trim() || `${label.trim() || 'CV'}.pdf`,
+          mimeType: 'application/pdf',
+          source: driveUrl ? 'google_drive_link' : 'local_reference',
+          driveFileId: fileId ?? undefined,
+          driveUrl,
+          targetFocus: targetFocus?.trim() || undefined,
+          isPrimary: activeCvVersions.length === 0
+        });
+        setSyncNotice(`Registered CV "${label.trim() || fileName || 'Linked CV'}".`);
+      });
+    },
+    importDriveCvFile: (file: DriveFileSummary, label?: string) => {
+      safeRun(() => {
+        localWorkspace.createCvVersion({
+          label: label?.trim() || file.name.replace(/\.[^.]+$/, ''),
+          fileName: file.name,
+          mimeType: file.mimeType,
+          source: 'google_drive_link',
+          driveFileId: file.id,
+          driveUrl: file.webViewLink,
+          isPrimary: activeCvVersions.length === 0
+        });
+        setSyncNotice(`Imported "${file.name}" from Google Drive.`);
+      });
+    },
+    listDriveCvs: async () => {
+      return listDriveCvFiles();
+    },
+    updateCvVersion: (id, patch) => safeRun(() => localWorkspace.updateCvVersion(id, patch)),
+    deleteCvVersion: (id) => safeRun(() => localWorkspace.softDeleteCvVersion(id)),
     exportSnapshot: () => {
       const json = localWorkspace.exportSnapshot();
       reloadSilently();

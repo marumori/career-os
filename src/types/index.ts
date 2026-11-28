@@ -84,6 +84,42 @@ export interface ActionItem {
   deletedAt?: string | null;
 }
 
+export interface CvVersion {
+  id: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  source: 'google_drive_upload' | 'google_drive_link' | 'local_reference';
+  driveFileId?: string;
+  driveUrl?: string;
+  targetFocus?: string;
+  isPrimary: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface CareerProfile {
+  fullName: string;
+  headline: string;
+  targetRoles: string;
+  preferredLocation: string;
+  linkedinUrl: string;
+  summary: string;
+  updatedAt: string;
+}
+
+export interface LinkedInJobListing {
+  jobId: string;
+  jobTitle: string;
+  company: string;
+  location: string;
+  postedDate: string;
+  canonicalUrl: string;
+  salaryRange?: string;
+}
+
 export type AuditEventType =
   | 'READ'
   | 'CREATE'
@@ -141,6 +177,8 @@ export interface WorkspaceData {
   opportunities: Opportunity[];
   applications: Application[];
   actions: ActionItem[];
+  cvVersions: CvVersion[];
+  careerProfile: CareerProfile;
   auditLogs: AuditEvent[];
   settings: WorkspaceSettings;
   lastLoadedAt: string;

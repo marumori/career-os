@@ -6,6 +6,7 @@ import { OverviewPage } from './modules/overview/OverviewPage';
 import { OpportunitiesPage } from './modules/opportunities/OpportunitiesPage';
 import { ApplicationsPage } from './modules/applications/ApplicationsPage';
 import { ActionsPage } from './modules/actions/ActionsPage';
+import { CareerPage } from './modules/career/CareerPage';
 import { SettingsPage } from './modules/settings/SettingsPage';
 import { SyncAuditPage } from './modules/audit/SyncAuditPage';
 import { IntegrationsPage } from './modules/integrations/IntegrationsPage';
@@ -24,6 +25,8 @@ const AppShell: React.FC = () => {
         return <ApplicationsPage />;
       case 'actions':
         return <ActionsPage />;
+      case 'career':
+        return <CareerPage onNavigate={setActiveModule} />;
       case 'integrations':
         return <IntegrationsPage />;
       case 'settings':

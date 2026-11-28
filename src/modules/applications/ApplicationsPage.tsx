@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, Plus, Search, Trash2 } from 'lucide-react';
+import { Edit2, FileText, Plus, Search, Trash2 } from 'lucide-react';
 import { Application } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
@@ -10,19 +10,25 @@ export const ApplicationsPage: React.FC = () => {
     t,
     data,
     activeApplications,
+    activeCvVersions,
     createApplication,
     updateApplication,
     deleteApplication
   } = useWorkspace();
 
+  const isZh = data.settings.language === 'zh-HK';
+
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  const primaryCvId = activeCvVersions.find((c) => c.isPrimary)?.id ?? '';
 
   const [form, setForm] = useState({
     company: '',
     jobTitle: '',
     linkedOpportunityId: '',
+    cvVersionId: primaryCvId,
     status: data.settings.applicationStatuses[0] ?? 'Applied',
     appliedDate: new Date().toISOString().slice(0, 10),
     applicationChannel: data.settings.applicationChannels[0] ?? 'Direct',
@@ -30,6 +36,14 @@ export const ApplicationsPage: React.FC = () => {
     evidenceSource: data.settings.evidenceSources[0] ?? 'Manual Input',
     notes: ''
   });
+
+  const cvMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cv of activeCvVersions) {
+      map.set(cv.id, cv.label);
+    }
+    return map;
+  }, [activeCvVersions]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -48,6 +62,7 @@ export const ApplicationsPage: React.FC = () => {
       company: '',
       jobTitle: '',
       linkedOpportunityId: '',
+      cvVersionId: primaryCvId,
       status: data.settings.applicationStatuses[0] ?? 'Applied',
       appliedDate: new Date().toISOString().slice(0, 10),
       applicationChannel: data.settings.applicationChannels[0] ?? 'Direct',
@@ -63,6 +78,7 @@ export const ApplicationsPage: React.FC = () => {
       company: app.company,
       jobTitle: app.jobTitle,
       linkedOpportunityId: app.linkedOpportunityId ?? '',
+      cvVersionId: app.cvVersionId ?? '',
       status: app.status,
       appliedDate: app.appliedDate,
       applicationChannel: app.applicationChannel,
@@ -78,7 +94,8 @@ export const ApplicationsPage: React.FC = () => {
     if (!form.company.trim() || !form.jobTitle.trim()) return;
     const payload = {
       ...form,
-      linkedOpportunityId: form.linkedOpportunityId.trim() || undefined
+      linkedOpportunityId: form.linkedOpportunityId.trim() || undefined,
+      cvVersionId: form.cvVersionId.trim() || undefined
     };
     if (editingId) {
       updateApplication(editingId, payload);
@@ -244,6 +261,23 @@ export const ApplicationsPage: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
+                {isZh ? '使用的 CV 版本 (選填)' : 'CV Version Used (Optional)'}
+              </label>
+              <select
+                value={form.cvVersionId}
+                onChange={(e) => setForm({ ...form, cvVersionId: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="">{isZh ? '— 未指定 CV —' : '— None —'}</option>
+                {activeCvVersions.map((cv) => (
+                  <option key={cv.id} value={cv.id}>
+                    {cv.id} · {cv.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
                 {t.applications.linkedOpp}
               </label>
               <input
@@ -294,11 +328,17 @@ export const ApplicationsPage: React.FC = () => {
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-indigo-600">{app.id}</span>
                     {app.linkedOpportunityId && (
                       <span className="font-mono text-[11px] text-slate-400">
                         ← {app.linkedOpportunityId}
+                      </span>
+                    )}
+                    {app.cvVersionId && (
+                      <span className="inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-sky-700">
+                        <FileText className="h-3 w-3" />
+                        {cvMap.get(app.cvVersionId) ?? app.cvVersionId}
                       </span>
                     )}
                   </div>

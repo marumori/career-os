@@ -6,7 +6,6 @@ import { EmptyState, RefreshButton } from '../../components/StateViews';
 const PHASE_MAP: Partial<Record<ModuleId, string>> = {
   interviews: 'Phase 5 — Multi-Round Interview Management (INT-)',
   contacts: 'Phase 5 — Recruiter & Network Contacts (CON-)',
-  career: 'Phase 5 — Career Profile, Evidence (EVD-) & CV Registry (CV-)',
   insights: 'Phase 6 — Canonical Dashboard & Metric Definitions',
   evidence: 'Phase 7 — Evidence Inbox (EVI-) & Reconciliation Workflow'
 };
