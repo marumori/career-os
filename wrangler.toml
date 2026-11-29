@@ -2,7 +2,15 @@ name = "career-os"
 compatibility_date = "2026-11-28"
 main = "worker/index.ts"
 
+# Stateless: no KV, D1, R2 or Durable Object bindings. The Worker never stores user data.
+# Public (non-secret) config, set in Cloudflare → Workers → career-os → Settings → Variables:
+#   GOOGLE_CLIENT_ID        OAuth Web client ID (public)
+#   GOOGLE_PICKER_API_KEY   optional, browser API key restricted to this site
+#   GOOGLE_APP_ID           optional, Google Cloud project number
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
+# Run the Worker for every request so security headers (CSP) are applied to the app shell too.
+run_worker_first = true

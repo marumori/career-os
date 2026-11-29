@@ -8,6 +8,8 @@ export type ModuleId =
   | 'interviews'
   | 'contacts'
   | 'career'
+  | 'cv-review'
+  | 'ai'
   | 'insights'
   | 'evidence'
   | 'integrations'
@@ -172,7 +174,11 @@ export interface CvVersion {
   label: string;
   fileName: string;
   mimeType: string;
-  source: 'google_drive_upload' | 'google_drive_link' | 'local_reference';
+  source: 'google_drive_upload' | 'google_drive_link' | 'local_reference' | 'local_markdown';
+  /** Markdown copy of the CV (the canonical, token-cheap format used by ATS scan + AI). */
+  markdown?: string;
+  /** Original upload format before conversion to Markdown. */
+  sourceFormat?: 'pdf' | 'docx' | 'md' | 'txt';
   driveFileId?: string;
   driveUrl?: string;
   targetFocus?: string;
@@ -213,7 +219,25 @@ export interface CareerProfile {
   cvRawText: string;
   atsKeywords: AtsKeyword[];
   patrolGates: PatrolGates;
+  /** Extra ATS terms for this user's field (comma separated). */
+  customAtsTerms?: string;
+  /** Text of the user's LinkedIn "Save to PDF" export, as Markdown (optional). */
+  linkedinProfileMarkdown?: string;
   updatedAt: string;
+}
+
+export interface CvReview {
+  id: string;
+  cvId: string;
+  cvLabel: string;
+  createdAt: string;
+  /** 'manual' when the user pasted the result from their own AI chat. */
+  provider: string;
+  model?: string;
+  targetRoles: string;
+  output: string;
+  driveFileId?: string;
+  driveUrl?: string;
 }
 
 export interface LinkedInJobListing {

@@ -145,6 +145,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       interviews: '面試管理',
       contacts: '聯絡人',
       career: '個人職涯與 CV',
+      'cv-review': 'CV 審閱',
+      ai: 'AI 與巡檢',
       insights: '統計分析',
       evidence: '證據收件箱',
       integrations: '外部整合',
@@ -154,15 +156,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     mobileMore: '更多',
     workspaceStatus: {
       title: 'Workspace 狀態',
-      localMode: 'Local Workspace (Phase 1)',
+      localMode: 'Local Workspace',
       googleSheets: 'Google Sheets',
       googleDrive: 'Google Drive',
-      notConnected: '未連接 (Phase 2)',
+      notConnected: '未連接',
       lastRefresh: '最後讀取'
     },
     localWarning: {
       title: 'Local Workspace 離線暫存模式',
-      body: '資料目前僅儲存在本機瀏覽器，不會自動同步至其他裝置。清除瀏覽器資料可能導致紀錄遺失；建議定期匯出備份，並於 Phase 2 遷移至個人 Google Sheets。',
+      body: '資料目前僅儲存在本機瀏覽器，不會自動同步至其他裝置。清除瀏覽器資料可能導致紀錄遺失；連接你自己的 Google Sheets 即可在手機及電腦同步並備份；本站伺服器不會儲存任何資料。',
       badge: 'Zero-Custody'
     },
     common: {
@@ -194,7 +196,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       overdueActions: '逾期跟進 (ACT)',
       auditEvents: '審計事件 (AUD)',
       recentActions: '即將到期 / 逾期的行動',
-      quickStartTitle: 'Phase 1 已就緒',
+      quickStartTitle: '快速開始',
       quickStartDesc: '所有核心紀錄皆使用獨立 Record ID（OPP / APP / ACT）並遵循 Zero-Custody 原則。'
     },
     opportunities: {
@@ -284,6 +286,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       interviews: 'Interviews',
       contacts: 'Contacts',
       career: 'My Career',
+      'cv-review': 'CV Review',
+      ai: 'AI & Patrol',
       insights: 'Insights',
       evidence: 'Evidence Inbox',
       integrations: 'Integrations',
@@ -293,15 +297,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     mobileMore: 'More',
     workspaceStatus: {
       title: 'Workspace Status',
-      localMode: 'Local Workspace (Phase 1)',
+      localMode: 'Local Workspace',
       googleSheets: 'Google Sheets',
       googleDrive: 'Google Drive',
-      notConnected: 'Not Connected (Phase 2)',
+      notConnected: 'Not connected',
       lastRefresh: 'Last Refresh'
     },
     localWarning: {
       title: 'Local Workspace Mode',
-      body: 'Data is stored only in this browser and does not auto-sync across devices. Clearing browser data may cause loss. Export backups regularly and migrate to Google Sheets in Phase 2.',
+      body: 'Data is stored only in this browser and does not auto-sync across devices. Clearing browser data may cause loss. Connect your own Google Sheets to sync between phone and laptop and keep a backup. This site’s server never stores your data.',
       badge: 'Zero-Custody'
     },
     common: {
@@ -333,7 +337,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       overdueActions: 'Overdue Actions (ACT)',
       auditEvents: 'Audit Events (AUD)',
       recentActions: 'Upcoming & Overdue Actions',
-      quickStartTitle: 'Phase 1 Foundation Active',
+      quickStartTitle: 'Quick start',
       quickStartDesc: 'Canonical Record IDs (OPP / APP / ACT) and Zero-Custody Local Workspace are active.'
     },
     opportunities: {

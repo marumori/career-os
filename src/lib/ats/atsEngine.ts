@@ -52,6 +52,42 @@ const CURATED_ATS_TERMS: CuratedTerm[] = [
   { term: 'Scenario Testing', aliases: ['tabletop exercise', 'bcp testing', 'dr drill', 'impact tolerance', 'critical operations'], category: 'domain', weight: 8 }
 ];
 
+// Cross-industry terms so the scan works for any candidate, not only risk/GRC.
+const GENERAL_ATS_TERMS: CuratedTerm[] = [
+  { term: 'Data Analysis', aliases: ['data analytics', 'analytics', 'data-driven', 'insights'], category: 'tool', weight: 7 },
+  { term: 'SQL', aliases: ['mysql', 'postgresql', 'sql server'], category: 'tool', weight: 7 },
+  { term: 'Python', aliases: ['pandas', 'numpy'], category: 'tool', weight: 7 },
+  { term: 'Excel', aliases: ['vba', 'pivot table', 'advanced excel'], category: 'tool', weight: 5 },
+  { term: 'Tableau', aliases: ['looker', 'qlik'], category: 'tool', weight: 6 },
+  { term: 'Salesforce', aliases: ['crm', 'hubspot', 'dynamics 365'], category: 'tool', weight: 6 },
+  { term: 'SAP', aliases: ['oracle erp', 'erp', 'workday'], category: 'tool', weight: 6 },
+  { term: 'Agile / Scrum', aliases: ['scrum', 'kanban', 'sprint planning', 'scrum master'], category: 'tool', weight: 6 },
+  { term: 'Budget Management', aliases: ['budgeting', 'p&l', 'cost control', 'forecasting', 'financial planning'], category: 'leadership', weight: 7 },
+  { term: 'Team Leadership', aliases: ['people management', 'line management', 'led a team', 'managed a team', 'coaching', 'mentoring'], category: 'leadership', weight: 7 },
+  { term: 'Process Improvement', aliases: ['lean', 'six sigma', 'process optimisation', 'process optimization', 'automation', 'continuous improvement'], category: 'leadership', weight: 7 },
+  { term: 'Digital Marketing', aliases: ['seo', 'sem', 'social media marketing', 'performance marketing', 'google ads'], category: 'domain', weight: 7 },
+  { term: 'Business Development', aliases: ['sales', 'account management', 'client acquisition', 'partnerships'], category: 'domain', weight: 7 },
+  { term: 'Customer Experience', aliases: ['customer service', 'client service', 'cx', 'customer success'], category: 'domain', weight: 6 },
+  { term: 'Supply Chain', aliases: ['logistics', 'procurement', 'sourcing', 'inventory'], category: 'domain', weight: 7 },
+  { term: 'Human Resources', aliases: ['hrbp', 'talent acquisition', 'recruitment', 'employee relations', 'compensation'], category: 'domain', weight: 7 },
+  { term: 'Accounting', aliases: ['ifrs', 'hkfrs', 'financial reporting', 'cpa', 'hkicpa', 'acca'], category: 'domain', weight: 7 },
+  { term: 'Software Development', aliases: ['javascript', 'typescript', 'java', 'react', 'node.js', 'full stack', 'backend', 'frontend'], category: 'tool', weight: 7 },
+  { term: 'Cloud Platforms', aliases: ['google cloud', 'kubernetes', 'docker', 'devops'], category: 'tool', weight: 6 },
+  { term: 'Generative AI', aliases: ['llm', 'chatgpt', 'machine learning', 'prompt engineering', 'artificial intelligence'], category: 'tool', weight: 7 },
+  { term: 'Cantonese / Mandarin', aliases: ['cantonese', 'mandarin', 'putonghua', 'bilingual', 'trilingual'], category: 'general', weight: 5 }
+];
+
+const ALL_CURATED_TERMS: CuratedTerm[] = [...CURATED_ATS_TERMS, ...GENERAL_ATS_TERMS];
+
+/** User-defined terms (comma or newline separated) become curated terms for this user. */
+export function parseCustomAtsTerms(input: string | undefined): CuratedTerm[] {
+  return (input ?? '')
+    .split(/[,，;\n]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2)
+    .map((term) => ({ term, aliases: [], category: 'general' as const, weight: 9 }));
+}
+
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'have', 'been', 'will', 'your', 'into',
   'over', 'under', 'across', 'through', 'about', 'using', 'based', 'including', 'within',
@@ -247,7 +283,7 @@ export async function extractTextFromCvFile(file: File): Promise<{
   };
 }
 
-export function extractTop20AtsKeywords(cvText: string): AtsKeyword[] {
+export function extractTop20AtsKeywords(cvText: string, customTerms?: string): AtsKeyword[] {
   const normalized = cvText.trim();
   if (!normalized) return [];
 
@@ -256,7 +292,7 @@ export function extractTop20AtsKeywords(cvText: string): AtsKeyword[] {
   const seen = new Set<string>();
 
   // 1. Match curated high-signal ATS terms actually present in CV text
-  for (const item of CURATED_ATS_TERMS) {
+  for (const item of [...parseCustomAtsTerms(customTerms), ...ALL_CURATED_TERMS]) {
     const candidates = [item.term.toLowerCase(), ...item.aliases];
     let hits = 0;
     for (const c of candidates) {
@@ -390,7 +426,7 @@ export function evaluateJobAtsFit(
   // Detect JD keywords missing from user's CV keywords
   const userKwSet = new Set(userKeywords.map((k) => k.toLowerCase()));
   const missingKeywords: string[] = [];
-  for (const curated of CURATED_ATS_TERMS) {
+  for (const curated of [...parseCustomAtsTerms(profile.customAtsTerms), ...ALL_CURATED_TERMS]) {
     const inJob = [curated.term.toLowerCase(), ...curated.aliases].some((a) => haystack.includes(a));
     if (inJob && !userKwSet.has(curated.term.toLowerCase())) {
       missingKeywords.push(curated.term);

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
+  Bot,
   Briefcase,
+  ClipboardList,
   CalendarClock,
   CheckSquare,
   ChevronLeft,
@@ -37,6 +39,8 @@ const MODULE_ICONS: Record<ModuleId, React.ComponentType<{ className?: string }>
   interviews: CalendarClock,
   contacts: Users,
   career: FileText,
+  'cv-review': ClipboardList,
+  ai: Bot,
   insights: BarChart3,
   evidence: Inbox,
   integrations: Plug,
@@ -48,6 +52,8 @@ const MORE_MODULES: ModuleId[] = [
   'interviews',
   'contacts',
   'career',
+  'cv-review',
+  'ai',
   'insights',
   'evidence',
   'integrations',
@@ -72,11 +78,11 @@ export const Layout: React.FC<LayoutProps> = ({
     },
     {
       label: t.navSections.career,
-      items: ['career', 'insights']
+      items: ['career', 'cv-review', 'insights']
     },
     {
       label: t.navSections.dataSystem,
-      items: ['evidence', 'integrations', 'sync-audit']
+      items: ['ai', 'integrations', 'evidence', 'sync-audit']
     },
     {
       label: t.navSections.settings,

@@ -45,9 +45,18 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">{t.settings.title}</h1>
-        <p className="text-sm text-slate-500">{t.settings.subtitle}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">{t.settings.title}</h1>
+          <p className="text-sm text-slate-500">{t.settings.subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('career-os:open-setup'))}
+          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+        >
+          {data.settings.language === 'zh-HK' ? '重新執行設定精靈' : 'Run setup wizard'}
+        </button>
       </div>
 
       <form

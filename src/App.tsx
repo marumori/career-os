@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ModuleId } from './types';
 import { WorkspaceProvider } from './hooks/useWorkspace';
 import { Layout } from './components/Layout';
@@ -14,9 +14,28 @@ import { InsightsPage } from './modules/insights/InsightsPage';
 import { SettingsPage } from './modules/settings/SettingsPage';
 import { SyncAuditPage } from './modules/audit/SyncAuditPage';
 import { IntegrationsPage } from './modules/integrations/IntegrationsPage';
+import { CvReviewPage } from './modules/cvreview/CvReviewPage';
+import { AiPage } from './modules/ai/AiPage';
+import { isOnboarded, SetupWizard } from './modules/onboarding/SetupWizard';
+import { useWorkspace } from './hooks/useWorkspace';
 
 const AppShell: React.FC = () => {
   const [activeModule, setActiveModule] = useState<ModuleId>('overview');
+  const { data, refreshState } = useWorkspace();
+  const [showSetup, setShowSetup] = useState(false);
+
+  // First visit: open the setup wizard, unless this browser already has a workspace.
+  useEffect(() => {
+    if (refreshState !== 'success' || isOnboarded()) return;
+    const hasData = data.cvVersions.length > 0 || data.opportunities.length > 0 || data.applications.length > 0;
+    if (!hasData) setShowSetup(true);
+  }, [refreshState, data.cvVersions.length, data.opportunities.length, data.applications.length]);
+
+  useEffect(() => {
+    const open = () => setShowSetup(true);
+    window.addEventListener('career-os:open-setup', open);
+    return () => window.removeEventListener('career-os:open-setup', open);
+  }, []);
 
   const renderModule = () => {
     switch (activeModule) {
@@ -34,6 +53,10 @@ const AppShell: React.FC = () => {
         return <ContactsPage />;
       case 'career':
         return <CareerPage onNavigate={setActiveModule} />;
+      case 'cv-review':
+        return <CvReviewPage onNavigate={setActiveModule} />;
+      case 'ai':
+        return <AiPage />;
       case 'evidence':
         return <EvidenceInboxPage />;
       case 'insights':
@@ -52,6 +75,7 @@ const AppShell: React.FC = () => {
   return (
     <Layout activeModule={activeModule} onSelectModule={setActiveModule}>
       {renderModule()}
+      {showSetup && <SetupWizard onClose={() => setShowSetup(false)} onNavigate={setActiveModule} />}
     </Layout>
   );
 };
