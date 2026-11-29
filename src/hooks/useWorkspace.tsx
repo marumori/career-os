@@ -572,6 +572,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     createAction: (input) => safeRun(() => localWorkspace.createAction(input), true),
     updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch), true),
     deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id), true),
+    createInterview: (input) => safeRun(() => localWorkspace.createInterview(input), true),
+    updateInterview: (id, patch) => safeRun(() => localWorkspace.updateInterview(id, patch), true),
+    deleteInterview: (id) => safeRun(() => localWorkspace.deleteInterview(id), true),
+    createContact: (input) => safeRun(() => localWorkspace.createContact(input), true),
+    updateContact: (id, patch) => safeRun(() => localWorkspace.updateContact(id, patch), true),
+    deleteContact: (id) => safeRun(() => localWorkspace.deleteContact(id), true),
+    createCareerEvidence: (input) => safeRun(() => localWorkspace.createCareerEvidence(input), true),
+    updateCareerEvidence: (id, patch) => safeRun(() => localWorkspace.updateCareerEvidence(id, patch), true),
+    deleteCareerEvidence: (id) => safeRun(() => localWorkspace.deleteCareerEvidence(id), true),
+    createEvidenceInboxItem: (input) => safeRun(() => localWorkspace.createEvidenceInboxItem(input), true),
+    updateEvidenceInboxItem: (id, patch) => safeRun(() => localWorkspace.updateEvidenceInboxItem(id, patch), true),
+    deleteEvidenceInboxItem: (id) => safeRun(() => localWorkspace.deleteEvidenceInboxItem(id), true),
+    restoreSnapshot: (rawJson) => {
+      const res = localWorkspace.restoreSnapshot(rawJson);
+      reloadSilently();
+      return res;
+    },
     uploadCvToDrive: async (file: File, label: string, targetFocus?: string, notes?: string) => {
       await runSyncAction(async () => {
         const { text } = await extractTextFromCvFile(file);
