@@ -1,6 +1,12 @@
 name = "career-os"
 compatibility_date = "2026-11-28"
 main = "worker/index.ts"
+# Keep the public variables set in the Cloudflare dashboard (GOOGLE_CLIENT_ID etc.) on every deploy.
+keep_vars = true
+
+# Build the app before deploying, so a deploy works even when the dashboard has no build command.
+[build]
+command = "npm run build"
 
 # Stateless: no KV, D1, R2 or Durable Object bindings. The Worker never stores user data.
 # Public (non-secret) config, set in Cloudflare → Workers → career-os → Settings → Variables:
