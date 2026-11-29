@@ -1,54 +1,45 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { CloudOff, RefreshCw } from 'lucide-react';
 import { useWorkspace } from '../hooks/useWorkspace';
 
+/**
+ * One slim line about where data is saved. Connected: a quiet sync status.
+ * Not connected: a short nudge with one button, instead of a wall of text.
+ */
 export const LocalWorkspaceBanner: React.FC = () => {
-  const { t, data, googleConnection } = useWorkspace();
+  const { data, googleConnection, isSyncing } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
+  const L = (en: string, zh: string) => (isZh ? zh : en);
+  const open = (id: string) => window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: id }));
 
   if (googleConnection.connected && googleConnection.sheetsConnected) {
     return (
-      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-emerald-950">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>
-              <span className="font-semibold">
-                {isZh ? '已連接 Google Sheets 同步：' : 'Google Sheets Connected: '}
-              </span>
-              {googleConnection.spreadsheetTitle ?? 'Career OS Workspace'}
-              {googleConnection.lastSyncAt && (
-                <span className="ml-2 text-xs text-emerald-700">
-                  ({isZh ? '最後同步' : 'Last sync'}:{' '}
-                  {new Date(googleConnection.lastSyncAt).toLocaleTimeString()})
-                </span>
-              )}
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {t.localWarning.badge}
-          </span>
-        </div>
+      <div className="mb-3 flex items-center gap-1.5 text-[11px] text-slate-400">
+        <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin text-indigo-500' : 'text-emerald-500'}`} />
+        <span>
+          {L('Saved to your Google Sheet', '已同步到你的 Google Sheet')}
+          {googleConnection.lastSyncAt &&
+            ` · ${new Date(googleConnection.lastSyncAt).toLocaleTimeString(isZh ? 'zh-HK' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}`}
+        </span>
       </div>
     );
   }
 
   return (
-    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-amber-950">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <div className="text-xs leading-relaxed sm:text-sm">
-            <span className="font-semibold">{t.localWarning.title}：</span>
-            <span>{t.localWarning.body}</span>
-          </div>
-        </div>
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          {t.localWarning.badge}
+    <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
+      <span className="flex min-w-0 items-center gap-2">
+        <CloudOff className="h-4 w-4 shrink-0 text-amber-600" />
+        <span className="truncate sm:whitespace-normal">
+          {L('Only saved in this browser. Connect Google to keep a copy in your own Drive.', '目前只存在此瀏覽器。連接 Google，在你自己的 Drive 保留副本。')}
         </span>
-      </div>
+      </span>
+      <button
+        type="button"
+        onClick={() => open('integrations')}
+        className="shrink-0 rounded-lg bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700"
+      >
+        {L('Connect', '連接')}
+      </button>
     </div>
   );
 };

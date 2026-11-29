@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
+  RefreshCw,
   CheckCircle2,
   CloudUpload,
   ExternalLink,
@@ -181,8 +180,8 @@ export const IntegrationsPage: React.FC = () => {
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 {isZh
-                  ? '同步 Opportunities、Applications、Actions、Settings 與 AuditLogs 分頁。Pull 會按最新 updatedAt 自動合併，不覆蓋較新紀錄。'
-                  : 'Syncs Opportunities, Applications, Actions, Settings, and AuditLogs tabs. Pull merges safely by newest updatedAt.'}
+                  ? '你的 Sheet 有 Dashboard、Tracker、To Apply、Updates、Interviews、Status History 及 Patrol Log 分頁。你或你的 AI 在 Sheet 內的改動，下次同步時會自動帶回 Career OS（開啟時及每 10 分鐘自動同步）。'
+                  : 'Your sheet has Dashboard, Tracker, To Apply, Updates, Interviews, Status History and Patrol Log tabs. Edits you or your AI make in the sheet come back into Career OS on the next sync (automatic on open and every 10 minutes).'}
               </p>
             </div>
           </div>
@@ -284,22 +283,9 @@ export const IntegrationsPage: React.FC = () => {
               {isSyncing ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <ArrowUpFromLine className="h-3.5 w-3.5" />
+                <RefreshCw className="h-3.5 w-3.5" />
               )}
-              <span>{isZh ? '上傳至 Google Sheets (Push)' : 'Push to Google Sheets'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={!googleConnection.connected || !googleConnection.spreadsheetId || isSyncing}
-              onClick={pullFromGoogleSheets}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-            >
-              {isSyncing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <ArrowDownToLine className="h-3.5 w-3.5" />
-              )}
-              <span>{isZh ? '從 Google Sheets 拉取合併 (Pull)' : 'Pull & Merge from Sheets'}</span>
+              <span>{isZh ? '立即同步' : 'Sync now'}</span>
             </button>
           </div>
         </div>

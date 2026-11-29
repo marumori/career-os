@@ -12,7 +12,8 @@ import {
   Plug,
   Sparkles,
   Target,
-  X
+  X,
+  ShieldCheck
 } from 'lucide-react';
 import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -206,21 +207,40 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
           )}
 
           {step === 'welcome' && (
-            <div className="space-y-3 text-sm text-slate-700">
-              <p>
+            <div className="space-y-4 text-sm text-slate-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {isZh ? '你的資料只存在你自己的 Google Drive' : 'Your data stays in your own Google Drive'}
+              </span>
+              <h3 className="text-2xl font-bold leading-tight tracking-tight text-slate-900 sm:text-3xl">
+                {isZh ? '找工作，由一個清晰的儀表板開始。' : 'Your whole job search, in one clear dashboard.'}
+              </h3>
+              <p className="text-slate-600">
                 {isZh
-                  ? '一個私人求職儀表板：追蹤職位與申請、掃描 CV 的 ATS 關鍵字、用你自己的 AI 審閱 CV 及每日巡檢新職位。'
-                  : 'A private job-search dashboard: track jobs and applications, scan your CV for ATS keywords, and use your own AI to review your CV and patrol for new roles daily.'}
+                  ? '把 LinkedIn 職位帶回來並計算 ATS 分數，按職位改寫 CV，追蹤每個申請，再讓你自己的 AI 每日幫你檢查求職郵件。'
+                  : 'Bring LinkedIn jobs back with an ATS score, tailor your CV to each one, track every application, and let your own AI check your job emails daily.'}
               </p>
-              <ul className="space-y-2">
+              <ol className="grid gap-2 sm:grid-cols-3">
                 {[
-                  isZh ? '你的資料只存在你的瀏覽器及你自己的 Google Drive / Sheets。' : 'Your data lives only in your browser and your own Google Drive / Sheets.',
-                  isZh ? '本站沒有資料庫，伺服器從不接收你的 CV、紀錄、Google Token 或 AI Key。' : 'This site has no database. Its server never receives your CV, records, Google token or AI key.',
+                  [isZh ? '連接 Google、上傳 CV' : 'Connect Google, upload CV', isZh ? '約 3 分鐘' : 'about 3 minutes'],
+                  [isZh ? '找職位、改寫 CV' : 'Find jobs, tailor CV', isZh ? '每次搜尋' : 'each search'],
+                  [isZh ? '追蹤申請、自動跟進' : 'Track and automate', isZh ? '每日' : 'every day']
+                ].map(([title, when], i) => (
+                  <li key={title} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">{i + 1}</div>
+                    <div className="mt-2 text-sm font-semibold text-slate-900">{title}</div>
+                    <div className="text-[11px] text-slate-500">{when}</div>
+                  </li>
+                ))}
+              </ol>
+              <ul className="space-y-1.5 text-xs text-slate-600">
+                {[
+                  isZh ? '本站沒有資料庫，伺服器從不接收你的 CV、紀錄、Google Token 或 AI Key。' : 'No database here. The server never receives your CV, records, Google token or AI key.',
                   isZh ? '用你自己的 AI（ChatGPT、Gemini 或 Claude）。' : 'You use your own AI (ChatGPT, Gemini or Claude).'
-                ].map((t) => (
-                  <li key={t} className="flex gap-2">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                    <span>{t}</span>
+                ].map((x) => (
+                  <li key={x} className="flex gap-2">
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>{x}</span>
                   </li>
                 ))}
               </ul>
@@ -228,8 +248,8 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
                 <Laptop className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {isZh
-                    ? '設定及 LinkedIn 搜尋請用電腦完成（約 5 分鐘）。之後在手機登入同一 Google 帳戶，即可查看及更新。'
-                    : 'Do setup and LinkedIn search on a laptop (about 5 minutes). Afterwards, sign in with the same Google account on your phone to view and update.'}
+                    ? '設定及 LinkedIn 搜尋請用電腦完成。之後在手機登入同一 Google 帳戶，即可查看及更新。'
+                    : 'Do setup and LinkedIn search on a laptop. Afterwards, sign in with the same Google account on your phone to view and update.'}
                 </span>
               </div>
               {isNarrow && (
@@ -297,8 +317,8 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               </div>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? 'LinkedIn 職位搜尋會在你自己的瀏覽器打開（已登入），再用一鍵書籤把結果帶回儀表板，全程不經本站伺服器。設定完成後在「職位機會」頁使用。'
-                  : 'LinkedIn job search opens in your own signed-in browser, and a one-click bookmark brings results back into the dashboard, never through this site\'s server. You\'ll find it on the Opportunities page.'}
+                  ? 'LinkedIn 職位搜尋會在你自己已登入的瀏覽器打開，再用一個書籤按鈕把結果帶回儀表板，全程不經本站伺服器。設定完成後，「職位」頁會一步步教你加入這個按鈕。'
+                  : 'LinkedIn job search opens in your own signed-in browser, and one bookmark button brings the results back, never through this site’s server. After setup, the Jobs page shows you step by step how to add that button.'}
               </p>
             </div>
           )}
@@ -422,18 +442,33 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
 
           {step === 'done' && (
             <div className="space-y-3 text-sm text-slate-700">
-              <p>{isZh ? '下一步建議：' : 'Suggested next steps:'}</p>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-emerald-800">
+                <CheckCircle2 className="h-5 w-5 animate-[pulse_1s_ease-in-out_1]" />
+                <span className="font-medium">{isZh ? '設定完成！你的首頁會一步步帶你走。' : 'Done! Your Home page guides you from here, one step at a time.'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => finish('opportunities')}
+                className="flex w-full items-center justify-between rounded-xl bg-indigo-600 px-4 py-3.5 text-left text-white shadow-sm hover:bg-indigo-700"
+              >
+                <span>
+                  <span className="block text-sm font-semibold">{isZh ? '下一步：搜尋 LinkedIn 職位' : 'Next: find jobs on LinkedIn'}</span>
+                  <span className="block text-xs text-indigo-100">
+                    {isZh ? '帶回職位並按你的 CV 計算 ATS 分數' : 'Bring jobs back, scored against your CV'}
+                  </span>
+                </span>
+                <ArrowRight className="h-5 w-5" />
+              </button>
+              <div className="grid gap-2 sm:grid-cols-2">
                 {[
-                  { id: 'cv-review' as ModuleId, en: 'Review my CV', zh: '審閱我的 CV' },
-                  { id: 'opportunities' as ModuleId, en: 'Search LinkedIn jobs', zh: '搜尋 LinkedIn 職位' },
+                  { id: 'cv-review' as ModuleId, en: 'Review my CV first', zh: '先審閱我的 CV' },
                   { id: 'ai' as ModuleId, en: 'Set up daily AI patrol', zh: '設定每日 AI 巡檢' }
                 ].map((a) => (
                   <button
                     key={a.id}
                     type="button"
                     onClick={() => finish(a.id)}
-                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-3 text-left text-sm font-medium text-indigo-900 hover:bg-indigo-100"
+                    className="rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-50"
                   >
                     {isZh ? a.zh : a.en} →
                   </button>

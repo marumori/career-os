@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
-export const CopyButton: React.FC<{ text: string; label: string; copiedLabel?: string; className?: string }> = ({
+export const CopyButton: React.FC<{ text: string; label: string; copiedLabel?: string; className?: string; onCopied?: () => void }> = ({
   text,
+  onCopied,
   label,
   copiedLabel = 'Copied',
   className
@@ -20,6 +21,7 @@ export const CopyButton: React.FC<{ text: string; label: string; copiedLabel?: s
       ta.remove();
     }
     setCopied(true);
+    onCopied?.();
     window.setTimeout(() => setCopied(false), 2000);
   };
   return (

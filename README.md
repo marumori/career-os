@@ -23,11 +23,32 @@ Built with Vite + React + TypeScript + Tailwind, deployed as a Cloudflare Worker
 
 The landing page opens a setup wizard: Google → LinkedIn → choose AI → upload CV (PDF/DOCX/MD → saved as default `.md`) → review the top 20 ATS keywords → job preferences.
 
+After setup, **Home** walks the user through five steps (set up → find jobs → tailor CV → apply & track → automate) and shows what needs attention today.
+
 Main features afterwards:
 
 - **CV Review** — senior HRBP + hiring manager review of any CV version: 20 matching titles, ATS keywords, 10-second red flags, step-by-step amendments, tools & skills gap, CV/LinkedIn consistency, and a rewritten one-page CV that can be saved as a new version.
 - **AI & Patrol** — generates a daily job-search patrol prompt from the user's own settings (targets, salary gate, exclusions, ATS keywords, Sheet ID) for their own scheduled AI task.
-- **Opportunities → LinkedIn** — prefilled LinkedIn search + "import results" / "save this job" bookmarklets with ATS fit scoring.
+- **Jobs → LinkedIn** — prefilled LinkedIn search, a picture-guided setup for the "import results" bookmark, and a "paste a job" form for phones or other job sites. Jobs are scored against the CV.
+- **CV Review target job** — a saved job, pasted text, a link (the user's AI chat opens it) or a PDF/Word file.
+- **Job Updates (求職動態)** — recruiter replies, interview invites and rejections. The AI patrol writes them into the sheet's `Updates` tab and Career OS picks them up automatically; users can also paste a message (read by rules or their own AI) or add one by hand. Matched updates can change the application status automatically, with undo.
+
+### The Google Sheet
+
+Created in the user's own Drive, modelled on a real job-search tracker:
+
+| Tab | What it holds |
+| --- | --- |
+| Dashboard | KPI formulas (total, active, interviewing, offers, response rate, follow-ups due, quiet 14+ days, to review, new updates) |
+| Tracker | One row per application: status, next step and date, applied / last update, days since update (formula), channel, contact, location, salary, fit, link, notes |
+| To Apply | Shortlisted jobs with priority and fit. Set **Decision** to `Applied`, `Shortlist` or `Skip` |
+| Updates | Job updates. The AI patrol appends rows; leave **ID** blank |
+| Interviews | One row per round |
+| Status History | Every status change, from the app and from the AI |
+| Patrol Log | One row per AI patrol run |
+| _CareerOS (hidden) | Full JSON copy so another device can restore everything |
+
+Sync is two-way: rows edited in the sheet (by the user or their AI) since Career OS last wrote them win; everything else keeps the newest local copy. It runs when the app opens, every 10 minutes while open, and after each change. Career OS refuses to write into a sheet that already has its own `Tracker` tab it did not create.
 
 Setup and LinkedIn search are designed for a laptop. On a phone, users sign in with the same Google account to view and update.
 

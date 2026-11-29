@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, ExternalLink, Laptop, Linkedin, ShieldCheck } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, CheckCircle2, ChevronDown, ExternalLink, Laptop, Linkedin, Plus, ShieldCheck, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import {
   buildLinkedInSearchUrl,
   buildSearchResultsBookmarklet,
-  buildSingleJobBookmarklet
+  buildSingleJobBookmarklet,
+  saveSingleJob
 } from '../../lib/linkedin/linkedin';
+
+const SETUP_KEY = 'career_os_v5_linkedin_bookmark';
 
 /**
  * LinkedIn search that runs on the user's own laptop, in the browser where they
@@ -13,7 +16,7 @@ import {
  * bookmarklet; nothing goes through the Career OS server.
  */
 export const LinkedInPanel: React.FC = () => {
-  const { data, activeAtsKeywords } = useWorkspace();
+  const { data, activeAtsKeywords, refresh } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
   const selected = activeAtsKeywords.filter((k) => k.selected).map((k) => k.term);
   const firstRole = (data.careerProfile.targetRoles || '').split(/[,，]/)[0]?.trim();
@@ -35,14 +38,70 @@ export const LinkedInPanel: React.FC = () => {
     .slice(0, 5);
   const chips = [...roleChips, ...selected.slice(0, 8)].filter((v, i, a) => a.indexOf(v) === i);
 
+  const [setupDone, setSetupDone] = useState(() => {
+    try {
+      return localStorage.getItem(SETUP_KEY) === 'done';
+    } catch {
+      return false;
+    }
+  });
+  const [showSetup, setShowSetup] = useState(!setupDone);
+  const [clickedInstead, setClickedInstead] = useState(false);
+  const [mode, setMode] = useState<'bookmark' | 'paste'>(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches ? 'paste' : 'bookmark'
+  );
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  const shortcut = isMac ? '⌘ + Shift + B' : 'Ctrl + Shift + B';
+  const L = (en: string, zh: string) => (isZh ? zh : en);
+
+  const markSetupDone = (done: boolean) => {
+    setSetupDone(done);
+    setShowSetup(!done);
+    try {
+      localStorage.setItem(SETUP_KEY, done ? 'done' : '');
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // Clicking a bookmarklet on our own page does nothing useful: explain dragging instead.
   const dragHint = (e: React.MouseEvent) => {
     e.preventDefault();
-    window.alert(
-      isZh
-        ? '把這個按鈕拖到瀏覽器的書籤列。之後在 LinkedIn 頁面點擊書籤即可匯入。'
-        : 'Drag this button onto your bookmarks bar. Then click the bookmark while on LinkedIn to import.'
-    );
+    setClickedInstead(true);
   };
+
+  // Paste-a-job fallback (works on any device, no bookmark needed).
+  const [pTitle, setPTitle] = useState('');
+  const [pCompany, setPCompany] = useState('');
+  const [pUrl, setPUrl] = useState('');
+  const [pLocation, setPLocation] = useState('');
+  const [pDesc, setPDesc] = useState('');
+  const [pResult, setPResult] = useState<string | null>(null);
+  const savePasted = () => {
+    if (!pTitle.trim() || !pCompany.trim()) return;
+    const res = saveSingleJob({ title: pTitle, company: pCompany, url: pUrl, location: pLocation, description: pDesc });
+    refresh();
+    setPResult(
+      res.status === 'duplicate'
+        ? L('This job is already saved.', '這個職位已經儲存。')
+        : L(`Saved with ATS fit ${res.score}/100. It is in the list below.`, `已儲存，ATS Fit ${res.score}/100，見下方列表。`)
+    );
+    setPTitle('');
+    setPCompany('');
+    setPUrl('');
+    setPLocation('');
+    setPDesc('');
+  };
+
+  const stepNum = (n: number, done?: boolean) => (
+    <span
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+        done ? 'bg-emerald-500 text-white' : 'bg-indigo-600 text-white'
+      }`}
+    >
+      {done ? <Check className="h-3.5 w-3.5" /> : n}
+    </span>
+  );
 
   return (
     <div className="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm">
@@ -126,47 +185,190 @@ export const LinkedInPanel: React.FC = () => {
         {isZh ? '只看全職' : 'Full-time only'}
       </label>
 
-      <div className="mt-3 grid gap-2 md:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
-          <div className="mb-1.5 font-semibold text-slate-800">{isZh ? '① 匯入整頁搜尋結果' : '① Import a whole results page'}</div>
-          <p className="mb-2">
-            {isZh
-              ? '在 LinkedIn 搜尋結果頁向下捲動列表，再點此書籤：所有職位會帶回「職位機會」並計算 ATS Fit。'
-              : 'On the LinkedIn results page, scroll the list, then click this bookmark: every job comes back into Opportunities with an ATS fit score.'}
-          </p>
-          <a
-            href={searchBookmarklet}
-            onClick={dragHint}
-            className="inline-flex cursor-grab items-center gap-1 rounded-full bg-indigo-600 px-3 py-1 font-semibold text-white shadow-sm hover:bg-indigo-700"
-          >
-            <Bookmark className="h-3 w-3" />
-            {isZh ? 'Career OS：匯入搜尋結果' : 'Career OS: import results'}
-          </a>
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
-          <div className="mb-1.5 font-semibold text-slate-800">{isZh ? '② 匯入單一職位（含 JD）' : '② Import one job (with JD)'}</div>
-          <p className="mb-2">
-            {isZh
-              ? '打開某個職位詳情時點此書籤，會連同 JD 文字一起匯入，ATS Fit 更準確。'
-              : 'While viewing one job, click this bookmark to import it together with its description for a more accurate ATS fit.'}
-          </p>
-          <a
-            href={jobBookmarklet}
-            onClick={dragHint}
-            className="inline-flex cursor-grab items-center gap-1 rounded-full bg-indigo-600 px-3 py-1 font-semibold text-white shadow-sm hover:bg-indigo-700"
-          >
-            <Bookmark className="h-3 w-3" />
-            {isZh ? 'Career OS：存此職位' : 'Career OS: save this job'}
-          </a>
-        </div>
+      {/* How to bring the jobs back */}
+      <div className="mt-4 flex gap-1 rounded-lg bg-slate-100 p-1 text-xs font-medium">
+        <button
+          type="button"
+          onClick={() => setMode('bookmark')}
+          className={`flex-1 rounded-md px-3 py-1.5 ${mode === 'bookmark' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+        >
+          {L('Import from LinkedIn (laptop)', '從 LinkedIn 匯入（電腦）')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('paste')}
+          className={`flex-1 rounded-md px-3 py-1.5 ${mode === 'paste' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+        >
+          {L('Paste a job (any device)', '貼上職位（任何裝置）')}
+        </button>
       </div>
 
-      <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-        <Laptop className="h-3.5 w-3.5" />
-        {isZh
-          ? '書籤只適用於電腦瀏覽器。每日自動搜尋可交給你的 AI 巡檢（見「AI 與巡檢」）。'
-          : 'Bookmarks work in a laptop browser. For automatic daily search, use your AI patrol (see AI & Patrol).'}
-      </p>
+      {mode === 'bookmark' && (
+        <div className="mt-3 space-y-3">
+          {/* One-time setup */}
+          <div className="rounded-xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setShowSetup((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+            >
+              <span className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                {setupDone ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Sparkles className="h-4 w-4 text-indigo-500" />}
+                {setupDone
+                  ? L('Import button added to your bookmarks bar', '已把匯入按鈕加到書籤列')
+                  : L('First time only: add the import button to your browser (30 seconds)', '只需做一次：把匯入按鈕加到瀏覽器（約 30 秒）')}
+              </span>
+              <ChevronDown className={`h-4 w-4 text-slate-400 transition ${showSetup ? 'rotate-180' : ''}`} />
+            </button>
+            {showSetup && (
+              <div className="space-y-3 border-t border-slate-100 px-3 pb-3 pt-3 text-xs text-slate-700">
+                <div className="flex gap-2.5">
+                  {stepNum(1)}
+                  <div>
+                    <div className="font-semibold text-slate-900">{L('Show your bookmarks bar', '顯示瀏覽器的書籤列')}</div>
+                    <div className="mt-0.5 text-slate-500">
+                      {L('Press', '按')} <kbd className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-800">{shortcut}</kbd>{' '}
+                      {L(
+                        'on your keyboard. A thin bar appears under the address bar (Chrome, Edge, Safari).',
+                        '。網址列下方會出現一條細長的書籤列（Chrome、Edge、Safari 都適用）。'
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex gap-2.5">
+                  {stepNum(2)}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-slate-900">{L('Drag this purple button up into that bar', '用滑鼠把下面紫色按鈕拖到書籤列')}</div>
+                    <div className="mt-0.5 text-slate-500">
+                      {L('Press and hold on it, move it up to the bookmarks bar, then let go. Do not click it here.', '按住按鈕不放，向上拖到書籤列再放手。不要在這裏直接點擊。')}
+                    </div>
+                    {/* Mock browser to show where it goes */}
+                    <div className="mt-2 overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm" aria-hidden="true">
+                      <div className="flex items-center gap-1.5 border-b border-slate-200 bg-slate-100 px-2 py-1.5">
+                        <span className="h-2 w-2 rounded-full bg-rose-300" />
+                        <span className="h-2 w-2 rounded-full bg-amber-300" />
+                        <span className="h-2 w-2 rounded-full bg-emerald-300" />
+                        <span className="ml-2 flex-1 truncate rounded bg-white px-2 py-0.5 text-[10px] text-slate-400">linkedin.com/jobs/search</span>
+                      </div>
+                      <div className="flex items-center gap-2 border-b border-dashed border-indigo-300 bg-indigo-50/60 px-2 py-1 text-[10px] text-slate-500">
+                        <span>{L('Bookmarks bar', '書籤列')}</span>
+                        <span className="inline-flex animate-pulse items-center gap-1 rounded-full border border-dashed border-indigo-400 px-2 py-0.5 font-semibold text-indigo-600">
+                          <Bookmark className="h-2.5 w-2.5" /> {L('drop here', '放在這裏')}
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-center gap-1 px-2 py-3">
+                        <ArrowUp className="h-4 w-4 animate-bounce text-indigo-500" />
+                        <a
+                          href={searchBookmarklet}
+                          onClick={dragHint}
+                          draggable
+                          className="inline-flex cursor-grab items-center gap-1 rounded-full bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow active:cursor-grabbing"
+                        >
+                          <Bookmark className="h-3 w-3" />
+                          {isZh ? 'Career OS：匯入搜尋結果' : 'Career OS: import results'}
+                        </a>
+                      </div>
+                    </div>
+                    {clickedInstead && (
+                      <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
+                        {L('Almost: drag it instead of clicking. Hold the mouse button down on it and move it up to the bookmarks bar.', '差一點：請用拖曳而不是點擊。按住按鈕，向上拖到書籤列。')}
+                      </p>
+                    )}
+                    <details className="mt-2 text-[11px] text-slate-500">
+                      <summary className="cursor-pointer font-medium text-slate-600">
+                        {L('Optional: a second button that saves one job with its full description', '選用：第二個按鈕，可連同完整 JD 儲存單一職位')}
+                      </summary>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <a
+                          href={jobBookmarklet}
+                          onClick={dragHint}
+                          draggable
+                          className="inline-flex cursor-grab items-center gap-1 rounded-full bg-indigo-100 px-3 py-1 font-semibold text-indigo-700"
+                        >
+                          <Bookmark className="h-3 w-3" />
+                          {isZh ? 'Career OS：存此職位' : 'Career OS: save this job'}
+                        </a>
+                        <span>{L('Use it on a single job page for a more accurate ATS fit and CV review.', '在單一職位頁使用，ATS Fit 及 CV 審閱會更準確。')}</span>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <div className="flex gap-2.5">
+                  {stepNum(3, setupDone)}
+                  <label className="flex items-center gap-2 font-semibold text-slate-900">
+                    <input type="checkbox" checked={setupDone} onChange={(e) => markSetupDone(e.target.checked)} />
+                    {L('I can see "Career OS: import results" in my bookmarks bar', '我已在書籤列看到「Career OS：匯入搜尋結果」')}
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Every time */}
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+            <div className="mb-2 text-xs font-semibold text-slate-900">{L('Each time you search', '每次搜尋')}</div>
+            <ol className="grid gap-2 text-xs text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                [L('Search', '搜尋'), L('Press "Open LinkedIn" above. LinkedIn opens in a new tab with your search.', '按上方「開啟 LinkedIn」，會在新分頁打開你的搜尋結果。')],
+                [L('Scroll the list', '捲動列表'), L('On LinkedIn, scroll the job list on the left all the way down, so every job on the page loads.', '在 LinkedIn 把左邊的職位列表一直向下捲到底，讓整頁職位都載入。')],
+                [L('Click the bookmark', '點擊書籤'), L('Click "Career OS: import results" in your bookmarks bar.', '點擊書籤列上的「Career OS：匯入搜尋結果」。')],
+                [L('Review here', '回來查看'), L('This tab comes back with every job and its ATS fit score. Next page? Repeat steps 2–3.', '這個分頁會顯示所有職位及 ATS Fit 分數。要下一頁？重複第 2–3 步。')]
+              ].map(([title, body], i) => (
+                <li key={title} className="flex gap-2 rounded-lg bg-white p-2.5 shadow-sm">
+                  {stepNum(i + 1)}
+                  <div>
+                    <div className="font-semibold text-slate-900">{title}</div>
+                    <div className="mt-0.5 leading-relaxed text-slate-500">{body}</div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <Laptop className="h-3.5 w-3.5" />
+            {L(
+              'Bookmarks work in a laptop browser. On a phone, use "Paste a job". For automatic daily search, set up your AI patrol in AI & Patrol.',
+              '書籤只適用於電腦瀏覽器；手機請用「貼上職位」。想每日自動搜尋，可在「AI 與每日巡檢」設定 AI 巡檢。'
+            )}
+          </p>
+        </div>
+      )}
+
+      {mode === 'paste' && (
+        <div className="mt-3 space-y-2 rounded-xl border border-slate-200 p-3">
+          <p className="text-xs text-slate-500">
+            {L(
+              'Found a job on any site (LinkedIn, JobsDB, a company page)? Copy its title, company and description here. Career OS scores it against your CV.',
+              '在任何網站（LinkedIn、JobsDB、公司網頁）看到職位？把職位名稱、公司及 JD 貼在這裏，Career OS 會按你的 CV 計算 ATS Fit。'
+            )}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input value={pTitle} onChange={(e) => setPTitle(e.target.value)} placeholder={L('Job title *', '職位名稱 *')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+            <input value={pCompany} onChange={(e) => setPCompany(e.target.value)} placeholder={L('Company *', '公司 *')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+            <input value={pUrl} onChange={(e) => setPUrl(e.target.value)} placeholder={L('Job link (optional)', '職位連結（選填）')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+            <input value={pLocation} onChange={(e) => setPLocation(e.target.value)} placeholder={L('Location (optional)', '地點（選填）')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+          </div>
+          <textarea
+            rows={4}
+            value={pDesc}
+            onChange={(e) => setPDesc(e.target.value)}
+            placeholder={L('Paste the job description (recommended: makes the ATS fit and CV review accurate)', '貼上 JD（建議：令 ATS Fit 及 CV 審閱更準確）')}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={savePasted}
+              disabled={!pTitle.trim() || !pCompany.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {L('Save job and score it', '儲存並計分')}
+            </button>
+            {pResult && <span className="text-xs text-emerald-700">{pResult}</span>}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

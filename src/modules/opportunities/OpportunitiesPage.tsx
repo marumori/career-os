@@ -10,12 +10,12 @@ import {
   Plus,
   Search,
   Sparkles,
-  Trash2
-} from 'lucide-react';
+  Trash2, ClipboardList } from 'lucide-react';
 import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { evaluateJobAtsFit } from '../../lib/ats/atsEngine';
 import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { REVIEW_JOB_KEY } from '../cvreview/JobDescriptionInput';
 import { LinkedInPanel } from './LinkedInPanel';
 
 function formatHongKongTimestamp(): string {
@@ -452,6 +452,22 @@ export const OpportunitiesPage: React.FC = () => {
                 )}
 
                 <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        sessionStorage.setItem(REVIEW_JOB_KEY, opp.id);
+                      } catch {
+                        /* ignore */
+                      }
+                      window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'cv-review' }));
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
+                    title={data.settings.language === 'zh-HK' ? '按此職位改寫 CV' : 'Tailor my CV to this job'}
+                  >
+                    <ClipboardList className="h-3.5 w-3.5" />
+                    <span>{data.settings.language === 'zh-HK' ? '改寫 CV' : 'Tailor CV'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleEdit(opp)}

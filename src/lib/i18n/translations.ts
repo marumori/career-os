@@ -4,10 +4,11 @@ export interface Translations {
   appName: string;
   tagline: string;
   navSections: {
-    workspace: string;
-    career: string;
-    dataSystem: string;
-    settings: string;
+    start: string;
+    find: string;
+    track: string;
+    profile: string;
+    setup: string;
   };
   modules: Record<ModuleId, string>;
   mobileMore: string;
@@ -132,24 +133,25 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     appName: 'Career OS',
     tagline: '私人職涯工作空間',
     navSections: {
-      workspace: '工作空間',
-      career: '職涯檔案',
-      dataSystem: '資料與系統',
-      settings: '系統設定'
+      start: '開始',
+      find: '① 找職位',
+      track: '② 申請與跟進',
+      profile: '我的資料',
+      setup: '連接與設定'
     },
     modules: {
-      overview: '總覽',
-      opportunities: '職位機會',
-      applications: '正式申請',
+      overview: '首頁',
+      opportunities: '職位',
+      applications: '申請追蹤',
       actions: '待辦跟進',
       interviews: '面試管理',
       contacts: '聯絡人',
       career: '個人職涯與 CV',
       'cv-review': 'CV 審閱',
-      ai: 'AI 與巡檢',
+      ai: 'AI 與每日巡檢',
       insights: '統計分析',
-      evidence: '證據收件箱',
-      integrations: '外部整合',
+      evidence: '求職動態',
+      integrations: 'Google 與同步',
       'sync-audit': '審計紀錄',
       settings: '設定'
     },
@@ -273,14 +275,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     appName: 'Career OS',
     tagline: 'Private Personal Career Workspace',
     navSections: {
-      workspace: 'WORKSPACE',
-      career: 'CAREER',
-      dataSystem: 'DATA & SYSTEM',
-      settings: 'SETTINGS'
+      start: 'START',
+      find: '① FIND JOBS',
+      track: '② APPLY & TRACK',
+      profile: 'MY PROFILE',
+      setup: 'CONNECT & SETTINGS'
     },
     modules: {
-      overview: 'Overview',
-      opportunities: 'Opportunities',
+      overview: 'Home',
+      opportunities: 'Jobs',
       applications: 'Applications',
       actions: 'My Actions',
       interviews: 'Interviews',
@@ -289,8 +292,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'cv-review': 'CV Review',
       ai: 'AI & Patrol',
       insights: 'Insights',
-      evidence: 'Evidence Inbox',
-      integrations: 'Integrations',
+      evidence: 'Job Updates',
+      integrations: 'Google & Sync',
       'sync-audit': 'Sync Audit',
       settings: 'Settings'
     },

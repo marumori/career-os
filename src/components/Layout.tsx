@@ -49,16 +49,16 @@ const MODULE_ICONS: Record<ModuleId, React.ComponentType<{ className?: string }>
 };
 
 const MORE_MODULES: ModuleId[] = [
-  'interviews',
-  'contacts',
-  'career',
   'cv-review',
-  'ai',
+  'interviews',
+  'actions',
+  'career',
+  'contacts',
   'insights',
-  'evidence',
+  'ai',
   'integrations',
-  'sync-audit',
-  'settings'
+  'settings',
+  'sync-audit'
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -66,28 +66,18 @@ export const Layout: React.FC<LayoutProps> = ({
   onSelectModule,
   children
 }) => {
-  const { t, data, googleConnection, overdueActionsCount, setLanguage, errorMessage, refresh } =
+  const { t, data, googleConnection, overdueActionsCount, setLanguage, errorMessage, refresh, activeEvidenceInbox } =
     useWorkspace();
+  const updatesToReview = activeEvidenceInbox.filter((e) => ['Unreviewed', 'Matched', 'Conflict'].includes(e.status)).length;
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const navGroups: { label: string; items: ModuleId[] }[] = [
-    {
-      label: t.navSections.workspace,
-      items: ['overview', 'opportunities', 'applications', 'actions', 'interviews', 'contacts']
-    },
-    {
-      label: t.navSections.career,
-      items: ['career', 'cv-review', 'insights']
-    },
-    {
-      label: t.navSections.dataSystem,
-      items: ['ai', 'integrations', 'evidence', 'sync-audit']
-    },
-    {
-      label: t.navSections.settings,
-      items: ['settings']
-    }
+    { label: t.navSections.start, items: ['overview'] },
+    { label: t.navSections.find, items: ['opportunities', 'cv-review'] },
+    { label: t.navSections.track, items: ['applications', 'evidence', 'interviews', 'actions'] },
+    { label: t.navSections.profile, items: ['career', 'contacts', 'insights'] },
+    { label: t.navSections.setup, items: ['ai', 'integrations', 'settings', 'sync-audit'] }
   ];
 
   const toggleLanguage = () => {
@@ -95,6 +85,13 @@ export const Layout: React.FC<LayoutProps> = ({
   };
 
   const renderBadge = (id: ModuleId) => {
+    if (id === 'evidence' && updatesToReview > 0) {
+      return (
+        <span className="ml-auto rounded-full bg-indigo-100 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+          {updatesToReview}
+        </span>
+      );
+    }
     if (id === 'actions' && overdueActionsCount > 0) {
       return (
         <span className="ml-auto rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
@@ -256,13 +253,13 @@ export const Layout: React.FC<LayoutProps> = ({
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-slate-200 bg-white px-1 md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-slate-200 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {(
           [
             { id: 'overview', label: t.modules.overview },
             { id: 'opportunities', label: t.modules.opportunities },
             { id: 'applications', label: t.modules.applications },
-            { id: 'actions', label: t.modules.actions }
+            { id: 'evidence', label: t.modules.evidence }
           ] as { id: ModuleId; label: string }[]
         ).map((item) => {
           const Icon = MODULE_ICONS[item.id];
@@ -281,8 +278,10 @@ export const Layout: React.FC<LayoutProps> = ({
             >
               <Icon className="h-5 w-5" />
               <span className="truncate">{item.label}</span>
-              {item.id === 'actions' && overdueActionsCount > 0 && (
-                <span className="absolute right-3 top-1 h-2 w-2 rounded-full bg-rose-500" />
+              {item.id === 'evidence' && updatesToReview > 0 && (
+                <span className="absolute right-[calc(50%-18px)] top-0.5 min-w-[16px] rounded-full bg-indigo-600 px-1 text-[10px] font-bold leading-4 text-white">
+                  {updatesToReview}
+                </span>
               )}
             </button>
           );

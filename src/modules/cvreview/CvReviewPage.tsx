@@ -15,9 +15,10 @@ import {
 import { deleteCvReview, readCvReviews, saveCvReview, updateCvReview } from '../../lib/storage/cvReviews';
 import { readGoogleConnection } from '../../lib/google/oauth';
 import { uploadCvFileToDrive } from '../../lib/google/driveSync';
+import { JobDescriptionInput } from './JobDescriptionInput';
 
 export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ onNavigate }) => {
-  const { data, activeCvVersions, primaryCv, addCvFromFile } = useWorkspace();
+  const { data, activeCvVersions, primaryCv, addCvFromFile, activeOpportunities } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
   const ai = readAiSettings();
   const inApp = canRunInApp(ai);
@@ -169,16 +170,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
                   : `Target roles: ${data.careerProfile.targetRoles || '(not set, the AI will infer from the CV)'}`}
               </span>
             </label>
-            <label className="block text-xs font-medium text-slate-700">
-              {isZh ? '目標 JD（選填，貼上可作針對性比對）' : 'Target JD (optional, paste to match against)'}
-              <textarea
-                value={jd}
-                onChange={(e) => setJd(e.target.value)}
-                rows={3}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                placeholder={isZh ? '貼上職位描述…' : 'Paste a job description…'}
-              />
-            </label>
+            <JobDescriptionInput isZh={isZh} jobs={activeOpportunities} inApp={inApp} onChange={setJd} />
           </div>
 
           <div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">

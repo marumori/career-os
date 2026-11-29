@@ -47,6 +47,8 @@ export interface Opportunity {
   atsMatchedKeywords?: string[];
   atsMissingKeywords?: string[];
   atsBenchmarks?: string[];
+  /** Full job description text, when captured (bookmark, paste or file). */
+  jobDescription?: string;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
@@ -152,7 +154,16 @@ export interface CareerEvidence {
 
 export interface EvidenceInboxItem {
   id: string;
-  sourceChannel: 'Manual Email' | 'Manual WhatsApp' | 'LinkedIn Assisted' | 'Other';
+  sourceChannel:
+    | 'Email'
+    | 'WhatsApp'
+    | 'LinkedIn'
+    | 'Job Portal'
+    | 'AI Patrol'
+    | 'Manual Email'
+    | 'Manual WhatsApp'
+    | 'LinkedIn Assisted'
+    | 'Other';
   sender: string;
   subjectOrTitle: string;
   receivedAt: string;
@@ -163,6 +174,9 @@ export interface EvidenceInboxItem {
   matchedApplicationId?: string;
   status: 'Unreviewed' | 'Matched' | 'Duplicate' | 'Conflict' | 'Confirmed' | 'Dismissed';
   conflictNote?: string;
+  /** Set when Career OS applied the suggested status automatically (so it can be undone). */
+  autoApplied?: boolean;
+  previousStatus?: string;
   confirmedAt?: string | null;
   createdAt: string;
   updatedAt: string;

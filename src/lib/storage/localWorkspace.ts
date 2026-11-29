@@ -690,6 +690,8 @@ export const localWorkspace = {
     contacts?: ContactRecord[];
     careerEvidence?: CareerEvidence[];
     evidenceInbox?: EvidenceInboxItem[];
+    cvVersions?: CvVersion[];
+    careerProfile?: CareerProfile | null;
     settings: Partial<WorkspaceSettings> | null;
   }): { opportunities: number; applications: number; actions: number; interviews: number; contacts: number; careerEvidence: number; evidenceInbox: number } {
     const mergeById = <T extends { id: string; updatedAt: string }>(
@@ -733,6 +735,15 @@ export const localWorkspace = {
     writeJson(KEYS.contacts, mergedContacts);
     writeJson(KEYS.careerEvidence, mergedCareerEvidence);
     writeJson(KEYS.evidenceInbox, mergedEvidenceInbox);
+    if (remote.cvVersions?.length) {
+      writeJson(KEYS.cvVersions, mergeById(readJson<CvVersion[]>(KEYS.cvVersions, []), remote.cvVersions));
+    }
+    if (remote.careerProfile) {
+      const current = readJson<CareerProfile>(KEYS.careerProfile, DEFAULT_CAREER_PROFILE);
+      if (!current.updatedAt || (remote.careerProfile.updatedAt && remote.careerProfile.updatedAt > current.updatedAt)) {
+        writeJson(KEYS.careerProfile, { ...DEFAULT_CAREER_PROFILE, ...remote.careerProfile });
+      }
+    }
 
     if (remote.settings) {
       const current = readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS);
