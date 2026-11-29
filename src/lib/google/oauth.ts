@@ -76,18 +76,34 @@ export function saveGoogleConnection(patch: Partial<GoogleConnectionState>): Goo
   return next;
 }
 
+let inMemoryTokens: StoredGoogleTokens | null = null;
+
 export function readStoredTokens(): StoredGoogleTokens | null {
+  if (inMemoryTokens) return inMemoryTokens;
   try {
-    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
+    // P0 Security Hardening: migrate/purge any legacy persistent localStorage tokens
+    const legacy = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (legacy) {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, legacy);
+      inMemoryTokens = null;
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as StoredGoogleTokens;
+    inMemoryTokens = JSON.parse(raw) as StoredGoogleTokens;
+    return inMemoryTokens;
   } catch {
     return null;
   }
 }
 
 function saveStoredTokens(tokens: StoredGoogleTokens): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(tokens));
+  inMemoryTokens = tokens;
+  sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(tokens));
+  inMemoryTokens = null;
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
 export async function fetchOAuthConfig(): Promise<{ configured: boolean; clientId: string | null }> {
@@ -254,6 +270,8 @@ export async function disconnectGoogleAccount(): Promise<GoogleConnectionState> 
     }
   }
 
+  inMemoryTokens = null;
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
   localStorage.removeItem(TOKEN_STORAGE_KEY);
   localStorage.removeItem(CONNECTION_STORAGE_KEY);
   return INITIAL_GOOGLE_CONNECTION;

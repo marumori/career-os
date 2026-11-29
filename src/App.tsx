@@ -6,11 +6,14 @@ import { OverviewPage } from './modules/overview/OverviewPage';
 import { OpportunitiesPage } from './modules/opportunities/OpportunitiesPage';
 import { ApplicationsPage } from './modules/applications/ApplicationsPage';
 import { ActionsPage } from './modules/actions/ActionsPage';
+import { InterviewsPage } from './modules/interviews/InterviewsPage';
+import { ContactsPage } from './modules/contacts/ContactsPage';
 import { CareerPage } from './modules/career/CareerPage';
+import { EvidenceInboxPage } from './modules/evidence/EvidenceInboxPage';
+import { InsightsPage } from './modules/insights/InsightsPage';
 import { SettingsPage } from './modules/settings/SettingsPage';
 import { SyncAuditPage } from './modules/audit/SyncAuditPage';
 import { IntegrationsPage } from './modules/integrations/IntegrationsPage';
-import { ModulePlaceholder } from './modules/placeholder/ModulePlaceholder';
 
 const AppShell: React.FC = () => {
   const [activeModule, setActiveModule] = useState<ModuleId>('overview');
@@ -25,8 +28,16 @@ const AppShell: React.FC = () => {
         return <ApplicationsPage />;
       case 'actions':
         return <ActionsPage />;
+      case 'interviews':
+        return <InterviewsPage />;
+      case 'contacts':
+        return <ContactsPage />;
       case 'career':
         return <CareerPage onNavigate={setActiveModule} />;
+      case 'evidence':
+        return <EvidenceInboxPage />;
+      case 'insights':
+        return <InsightsPage />;
       case 'integrations':
         return <IntegrationsPage />;
       case 'settings':
@@ -34,7 +45,7 @@ const AppShell: React.FC = () => {
       case 'sync-audit':
         return <SyncAuditPage />;
       default:
-        return <ModulePlaceholder moduleId={activeModule} />;
+        return <OverviewPage onNavigate={setActiveModule} />;
     }
   };
 

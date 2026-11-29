@@ -3,8 +3,12 @@ import {
   ActionItem,
   Application,
   AtsKeyword,
+  CareerEvidence,
   CareerProfile,
+  ContactRecord,
   CvVersion,
+  EvidenceInboxItem,
+  InterviewRecord,
   GoogleConnectionState,
   Language,
   Opportunity,
@@ -58,6 +62,10 @@ interface WorkspaceContextValue {
   activeOpportunities: Opportunity[];
   activeApplications: Application[];
   activeActions: ActionItem[];
+  activeInterviews: InterviewRecord[];
+  activeContacts: ContactRecord[];
+  activeCareerEvidence: CareerEvidence[];
+  activeEvidenceInbox: EvidenceInboxItem[];
   activeCvVersions: CvVersion[];
   primaryCv: CvVersion | null;
   activeAtsKeywords: AtsKeyword[];
@@ -80,6 +88,19 @@ interface WorkspaceContextValue {
   createAction: (input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>) => void;
   updateAction: (id: string, patch: Partial<ActionItem>) => void;
   deleteAction: (id: string) => void;
+  createInterview: (input: Omit<InterviewRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  updateInterview: (id: string, patch: Partial<InterviewRecord>) => void;
+  deleteInterview: (id: string) => void;
+  createContact: (input: Omit<ContactRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  updateContact: (id: string, patch: Partial<ContactRecord>) => void;
+  deleteContact: (id: string) => void;
+  createCareerEvidence: (input: Omit<CareerEvidence, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  updateCareerEvidence: (id: string, patch: Partial<CareerEvidence>) => void;
+  deleteCareerEvidence: (id: string) => void;
+  createEvidenceInboxItem: (input: Omit<EvidenceInboxItem, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  updateEvidenceInboxItem: (id: string, patch: Partial<EvidenceInboxItem>) => void;
+  deleteEvidenceInboxItem: (id: string) => void;
+  restoreSnapshot: (rawJson: string) => { restoredCounts: Record<string, number> };
   uploadCvToDrive: (file: File, label: string, targetFocus?: string, notes?: string) => Promise<void>;
   linkDriveCv: (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => Promise<void>;
   importDriveCvFile: (file: DriveFileSummary, label?: string) => Promise<void>;
@@ -103,6 +124,10 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   opportunities: [],
   applications: [],
   actions: [],
+  interviews: [],
+  contacts: [],
+  careerEvidence: [],
+  evidenceInbox: [],
   cvVersions: [],
   careerProfile: DEFAULT_CAREER_PROFILE,
   patrolLogs: [],
@@ -380,10 +405,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [data.applications]
   );
 
-  const activeActions = useMemo(
-    () => data.actions.filter((a) => !a.deletedAt),
-    [data.actions]
-  );
+  const activeActions = useMemo(() => data.actions.filter((a) => !a.deletedAt), [data.actions]);
+  const activeInterviews = useMemo(() => (data.interviews ?? []).filter((i) => !i.deletedAt), [data.interviews]);
+  const activeContacts = useMemo(() => (data.contacts ?? []).filter((c) => !c.deletedAt), [data.contacts]);
+  const activeCareerEvidence = useMemo(() => (data.careerEvidence ?? []).filter((e) => !e.deletedAt), [data.careerEvidence]);
+  const activeEvidenceInbox = useMemo(() => (data.evidenceInbox ?? []).filter((e) => !e.deletedAt), [data.evidenceInbox]);
 
   const activeCvVersions = useMemo(
     () => data.cvVersions.filter((c) => !c.deletedAt),
@@ -459,6 +485,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     activeOpportunities,
     activeApplications,
     activeActions,
+    activeInterviews,
+    activeContacts,
+    activeCareerEvidence,
+    activeEvidenceInbox,
     activeCvVersions,
     primaryCv,
     activeAtsKeywords,

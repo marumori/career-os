@@ -1,8 +1,12 @@
 import {
   ActionItem,
   Application,
+  CareerEvidence,
   CareerProfile,
+  ContactRecord,
   CvVersion,
+  EvidenceInboxItem,
+  InterviewRecord,
   Opportunity,
   PatrolGates,
   PatrolLogEntry,
@@ -17,6 +21,10 @@ const KEYS = {
   opportunities: 'career_os_v1_opportunities',
   applications: 'career_os_v1_applications',
   actions: 'career_os_v1_actions',
+  interviews: 'career_os_v4_interviews',
+  contacts: 'career_os_v4_contacts',
+  careerEvidence: 'career_os_v4_career_evidence',
+  evidenceInbox: 'career_os_v4_evidence_inbox',
   cvVersions: 'career_os_v2_cv_versions',
   careerProfile: 'career_os_v2_career_profile',
   patrolLogs: 'career_os_v3_patrol_logs',
@@ -46,10 +54,51 @@ export const DEFAULT_CAREER_PROFILE: CareerProfile = {
   updatedAt: new Date(0).toISOString()
 };
 
+const QUARANTINE_PREFIX = 'career_os_quarantine_';
+
+export function getQuarantinedStorageKeys(): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(QUARANTINE_PREFIX)) keys.push(k);
+  }
+  return keys;
+}
+
+export function exportQuarantinedData(): Record<string, string> {
+  const dump: Record<string, string> = {};
+  for (const k of getQuarantinedStorageKeys()) {
+    const val = localStorage.getItem(k);
+    if (val !== null) dump[k] = val;
+  }
+  return dump;
+}
+
 function readJson<T>(key: string, fallback: T): T {
   const raw = localStorage.getItem(key);
   if (!raw) return fallback;
-  return JSON.parse(raw) as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    // P0 Corrupt Storage Recovery: quarantine raw payload without silently destroying it
+    try {
+      const quarantineKey = `${QUARANTINE_PREFIX}${key}_${Date.now()}`;
+      localStorage.setItem(quarantineKey, raw);
+      appendAuditEvent({
+        eventType: 'SYSTEM',
+        actor: 'system',
+        action: 'Quarantined Corrupt Local Storage',
+        module: 'settings',
+        operation: 'localWorkspace.readJson',
+        result: 'ERROR',
+        errorCode: 'CORRUPT_LOCAL_JSON',
+        afterMetadata: { key, quarantineKey }
+      });
+    } catch {
+      // If quota is also full, still return fallback safely
+    }
+    return fallback;
+  }
 }
 
 function writeJson<T>(key: string, value: T): void {
@@ -72,6 +121,10 @@ export const localWorkspace = {
     const opportunities = readJson<Opportunity[]>(KEYS.opportunities, []);
     const applications = readJson<Application[]>(KEYS.applications, []);
     const actions = readJson<ActionItem[]>(KEYS.actions, []);
+    const interviews = readJson<InterviewRecord[]>(KEYS.interviews, []);
+    const contacts = readJson<ContactRecord[]>(KEYS.contacts, []);
+    const careerEvidence = readJson<CareerEvidence[]>(KEYS.careerEvidence, []);
+    const evidenceInbox = readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []);
     const cvVersions = readJson<CvVersion[]>(KEYS.cvVersions, []);
     const patrolLogs = readJson<PatrolLogEntry[]>(KEYS.patrolLogs, []);
     const storedProfile = readJson<Partial<CareerProfile>>(KEYS.careerProfile, {});
@@ -112,6 +165,10 @@ export const localWorkspace = {
       opportunities,
       applications,
       actions,
+      interviews,
+      contacts,
+      careerEvidence,
+      evidenceInbox,
       cvVersions,
       careerProfile,
       patrolLogs,
@@ -475,6 +532,126 @@ export const localWorkspace = {
     return updated;
   },
 
+
+  createInterview(input: Omit<InterviewRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): InterviewRecord {
+    const now = new Date().toISOString();
+    const record: InterviewRecord = { ...input, id: generateRecordId('INT'), createdAt: now, updatedAt: now, deletedAt: null };
+    const list = readJson<InterviewRecord[]>(KEYS.interviews, []);
+    writeJson(KEYS.interviews, [record, ...list]);
+    appendAuditEvent({ eventType: 'CREATE', action: 'Create Interview Record', module: 'interviews', recordId: record.id, operation: 'localWorkspace.createInterview', afterMetadata: { company: record.company, roundName: record.roundName, status: record.status } });
+    return record;
+  },
+  updateInterview(id: string, patch: Partial<InterviewRecord>): InterviewRecord | null {
+    const list = readJson<InterviewRecord[]>(KEYS.interviews, []);
+    const existing = list.find((i) => i.id === id);
+    if (!existing) return null;
+    const updated: InterviewRecord = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
+    writeJson(KEYS.interviews, list.map((i) => (i.id === id ? updated : i)));
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Interview Record', module: 'interviews', recordId: id, operation: 'localWorkspace.updateInterview', beforeMetadata: { status: existing.status }, afterMetadata: { status: updated.status } });
+    return updated;
+  },
+  deleteInterview(id: string): void {
+    const list = readJson<InterviewRecord[]>(KEYS.interviews, []);
+    const now = new Date().toISOString();
+    writeJson(KEYS.interviews, list.map((i) => (i.id === id ? { ...i, deletedAt: now, updatedAt: now } : i)));
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Interview Record', module: 'interviews', recordId: id, operation: 'localWorkspace.deleteInterview' });
+  },
+  createContact(input: Omit<ContactRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): ContactRecord {
+    const now = new Date().toISOString();
+    const record: ContactRecord = { ...input, id: generateRecordId('CON'), createdAt: now, updatedAt: now, deletedAt: null };
+    const list = readJson<ContactRecord[]>(KEYS.contacts, []);
+    writeJson(KEYS.contacts, [record, ...list]);
+    appendAuditEvent({ eventType: 'CREATE', action: 'Create Contact', module: 'contacts', recordId: record.id, operation: 'localWorkspace.createContact', afterMetadata: { fullName: record.fullName, company: record.company } });
+    return record;
+  },
+  updateContact(id: string, patch: Partial<ContactRecord>): ContactRecord | null {
+    const list = readJson<ContactRecord[]>(KEYS.contacts, []);
+    const existing = list.find((c) => c.id === id);
+    if (!existing) return null;
+    const updated: ContactRecord = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
+    writeJson(KEYS.contacts, list.map((c) => (c.id === id ? updated : c)));
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Contact', module: 'contacts', recordId: id, operation: 'localWorkspace.updateContact' });
+    return updated;
+  },
+  deleteContact(id: string): void {
+    const list = readJson<ContactRecord[]>(KEYS.contacts, []);
+    const now = new Date().toISOString();
+    writeJson(KEYS.contacts, list.map((c) => (c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c)));
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Contact', module: 'contacts', recordId: id, operation: 'localWorkspace.deleteContact' });
+  },
+  createCareerEvidence(input: Omit<CareerEvidence, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): CareerEvidence {
+    const now = new Date().toISOString();
+    const record: CareerEvidence = { ...input, id: generateRecordId('EVD'), createdAt: now, updatedAt: now, deletedAt: null };
+    const list = readJson<CareerEvidence[]>(KEYS.careerEvidence, []);
+    writeJson(KEYS.careerEvidence, [record, ...list]);
+    appendAuditEvent({ eventType: 'CREATE', action: 'Create Career Evidence', module: 'career', recordId: record.id, operation: 'localWorkspace.createCareerEvidence', afterMetadata: { claimTitle: record.claimTitle, verified: record.verified } });
+    return record;
+  },
+  updateCareerEvidence(id: string, patch: Partial<CareerEvidence>): CareerEvidence | null {
+    const list = readJson<CareerEvidence[]>(KEYS.careerEvidence, []);
+    const existing = list.find((e) => e.id === id);
+    if (!existing) return null;
+    const updated: CareerEvidence = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
+    writeJson(KEYS.careerEvidence, list.map((e) => (e.id === id ? updated : e)));
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Career Evidence', module: 'career', recordId: id, operation: 'localWorkspace.updateCareerEvidence' });
+    return updated;
+  },
+  deleteCareerEvidence(id: string): void {
+    const list = readJson<CareerEvidence[]>(KEYS.careerEvidence, []);
+    const now = new Date().toISOString();
+    writeJson(KEYS.careerEvidence, list.map((e) => (e.id === id ? { ...e, deletedAt: now, updatedAt: now } : e)));
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Career Evidence', module: 'career', recordId: id, operation: 'localWorkspace.deleteCareerEvidence' });
+  },
+  createEvidenceInboxItem(input: Omit<EvidenceInboxItem, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): EvidenceInboxItem {
+    const now = new Date().toISOString();
+    const record: EvidenceInboxItem = { ...input, id: generateRecordId('EVI'), createdAt: now, updatedAt: now, deletedAt: null };
+    const list = readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []);
+    writeJson(KEYS.evidenceInbox, [record, ...list]);
+    appendAuditEvent({ eventType: 'CREATE', action: 'Capture Evidence Inbox Item', module: 'evidence', recordId: record.id, operation: 'localWorkspace.createEvidenceInboxItem', afterMetadata: { sourceChannel: record.sourceChannel, status: record.status } });
+    return record;
+  },
+  updateEvidenceInboxItem(id: string, patch: Partial<EvidenceInboxItem>): EvidenceInboxItem | null {
+    const list = readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []);
+    const existing = list.find((e) => e.id === id);
+    if (!existing) return null;
+    const updated: EvidenceInboxItem = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
+    writeJson(KEYS.evidenceInbox, list.map((e) => (e.id === id ? updated : e)));
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.updateEvidenceInboxItem', beforeMetadata: { status: existing.status }, afterMetadata: { status: updated.status, matchedApplicationId: updated.matchedApplicationId } });
+    return updated;
+  },
+  deleteEvidenceInboxItem(id: string): void {
+    const list = readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []);
+    const now = new Date().toISOString();
+    writeJson(KEYS.evidenceInbox, list.map((e) => (e.id === id ? { ...e, deletedAt: now, updatedAt: now } : e)));
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.deleteEvidenceInboxItem' });
+  },
+  restoreSnapshot(rawJson: string): { restoredCounts: Record<string, number> } {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid snapshot format.');
+    const preRestoreKey = `${QUARANTINE_PREFIX}pre_restore_${Date.now()}`;
+    try { localStorage.setItem(preRestoreKey, this.exportSnapshot()); } catch { /* ignore */ }
+    const restoredCounts: Record<string, number> = {};
+    const arrayMap: Array<[string, string]> = [
+      ['opportunities', KEYS.opportunities], ['applications', KEYS.applications], ['actions', KEYS.actions],
+      ['interviews', KEYS.interviews], ['contacts', KEYS.contacts], ['careerEvidence', KEYS.careerEvidence],
+      ['evidenceInbox', KEYS.evidenceInbox], ['cvVersions', KEYS.cvVersions]
+    ];
+    for (const [field, storageKey] of arrayMap) {
+      if (Array.isArray(parsed[field])) {
+        writeJson(storageKey, parsed[field]);
+        restoredCounts[field] = (parsed[field] as unknown[]).length;
+      }
+    }
+    if (parsed.careerProfile && typeof parsed.careerProfile === 'object') {
+      writeJson(KEYS.careerProfile, { ...DEFAULT_CAREER_PROFILE, ...(parsed.careerProfile as Partial<CareerProfile>) });
+    }
+    if (parsed.settings && typeof parsed.settings === 'object') {
+      writeJson(KEYS.settings, { ...DEFAULT_SETTINGS, ...(parsed.settings as Partial<WorkspaceSettings>) });
+    }
+    appendAuditEvent({ eventType: 'RESTORE', actor: 'user', action: 'Restore Workspace from JSON Snapshot', module: 'settings', operation: 'localWorkspace.restoreSnapshot', afterMetadata: { restoredCounts, preRestoreKey } });
+    return { restoredCounts };
+  },
+
   exportSnapshot(): string {
     const data = {
       exportedAt: new Date().toISOString(),
@@ -482,6 +659,10 @@ export const localWorkspace = {
       opportunities: readJson<Opportunity[]>(KEYS.opportunities, []),
       applications: readJson<Application[]>(KEYS.applications, []),
       actions: readJson<ActionItem[]>(KEYS.actions, []),
+      interviews: readJson<InterviewRecord[]>(KEYS.interviews, []),
+      contacts: readJson<ContactRecord[]>(KEYS.contacts, []),
+      careerEvidence: readJson<CareerEvidence[]>(KEYS.careerEvidence, []),
+      evidenceInbox: readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []),
       cvVersions: readJson<CvVersion[]>(KEYS.cvVersions, []),
       careerProfile: readJson<CareerProfile>(KEYS.careerProfile, DEFAULT_CAREER_PROFILE),
       settings: readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS)
@@ -505,8 +686,12 @@ export const localWorkspace = {
     opportunities: Opportunity[];
     applications: Application[];
     actions: ActionItem[];
+    interviews?: InterviewRecord[];
+    contacts?: ContactRecord[];
+    careerEvidence?: CareerEvidence[];
+    evidenceInbox?: EvidenceInboxItem[];
     settings: Partial<WorkspaceSettings> | null;
-  }): { opportunities: number; applications: number; actions: number } {
+  }): { opportunities: number; applications: number; actions: number; interviews: number; contacts: number; careerEvidence: number; evidenceInbox: number } {
     const mergeById = <T extends { id: string; updatedAt: string }>(
       localItems: T[],
       remoteItems: T[]
@@ -537,9 +722,17 @@ export const localWorkspace = {
       remote.actions
     );
 
+    const mergedInterviews = mergeById(readJson<InterviewRecord[]>(KEYS.interviews, []), remote.interviews ?? []);
+    const mergedContacts = mergeById(readJson<ContactRecord[]>(KEYS.contacts, []), remote.contacts ?? []);
+    const mergedCareerEvidence = mergeById(readJson<CareerEvidence[]>(KEYS.careerEvidence, []), remote.careerEvidence ?? []);
+    const mergedEvidenceInbox = mergeById(readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []), remote.evidenceInbox ?? []);
     writeJson(KEYS.opportunities, mergedOpportunities);
     writeJson(KEYS.applications, mergedApplications);
     writeJson(KEYS.actions, mergedActions);
+    writeJson(KEYS.interviews, mergedInterviews);
+    writeJson(KEYS.contacts, mergedContacts);
+    writeJson(KEYS.careerEvidence, mergedCareerEvidence);
+    writeJson(KEYS.evidenceInbox, mergedEvidenceInbox);
 
     if (remote.settings) {
       const current = readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS);
@@ -571,7 +764,11 @@ export const localWorkspace = {
     return {
       opportunities: mergedOpportunities.length,
       applications: mergedApplications.length,
-      actions: mergedActions.length
+      actions: mergedActions.length,
+      interviews: mergedInterviews.length,
+      contacts: mergedContacts.length,
+      careerEvidence: mergedCareerEvidence.length,
+      evidenceInbox: mergedEvidenceInbox.length
     };
   }
 };

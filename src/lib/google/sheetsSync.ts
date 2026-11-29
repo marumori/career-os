@@ -2,6 +2,10 @@ import {
   ActionItem,
   Application,
   AuditEvent,
+  CareerEvidence,
+  ContactRecord,
+  EvidenceInboxItem,
+  InterviewRecord,
   Opportunity,
   SyncResult,
   WorkspaceData,
@@ -15,6 +19,12 @@ const TABS = {
   opportunities: 'Opportunities',
   applications: 'Applications',
   actions: 'Actions',
+  interviews: 'Interviews',
+  contacts: 'Contacts',
+  careerEvidence: 'CareerEvidence',
+  evidenceInbox: 'EvidenceInbox',
+  careerProfile: 'CareerProfile',
+  cvVersions: 'CVVersions',
   settings: 'Settings',
   auditLogs: 'AuditLogs'
 } as const;
@@ -69,6 +79,30 @@ const HEADERS = {
     'completedAt',
     'deletedAt'
   ],
+  interviews: [
+    'id', 'linkedApplicationId', 'company', 'jobTitle', 'roundNumber', 'roundName',
+    'interviewType', 'scheduledAt', 'locationOrLink', 'interviewerNames', 'status',
+    'prepNotes', 'postNotes', 'followUpAction', 'createdAt', 'updatedAt', 'deletedAt'
+  ],
+  contacts: [
+    'id', 'fullName', 'roleTitle', 'company', 'relationshipType', 'email',
+    'phoneOrWhatsapp', 'linkedinUrl', 'linkedApplicationIds', 'lastContactedAt',
+    'notes', 'createdAt', 'updatedAt', 'deletedAt'
+  ],
+  careerEvidence: [
+    'id', 'claimTitle', 'category', 'summary', 'metricsOrImpact', 'sourceProvenance',
+    'verified', 'linkedCvIds', 'tags', 'createdAt', 'updatedAt', 'deletedAt'
+  ],
+  evidenceInbox: [
+    'id', 'sourceChannel', 'sender', 'subjectOrTitle', 'receivedAt', 'rawExcerpt',
+    'extractedCompany', 'extractedRole', 'suggestedStatus', 'matchedApplicationId',
+    'status', 'conflictNote', 'confirmedAt', 'createdAt', 'updatedAt', 'deletedAt'
+  ],
+  careerProfile: ['key', 'value'],
+  cvVersions: [
+    'id', 'label', 'fileName', 'mimeType', 'source', 'driveFileId', 'driveUrl',
+    'targetFocus', 'isPrimary', 'notes', 'createdAt', 'updatedAt', 'deletedAt'
+  ],
   settings: ['key', 'value'],
   auditLogs: [
     'auditId',
@@ -82,7 +116,10 @@ const HEADERS = {
     'result',
     'dataSource',
     'correlationId',
-    'schemaVersion'
+    'schemaVersion',
+    'errorCode',
+    'beforeMetadata',
+    'afterMetadata'
   ]
 };
 
@@ -310,6 +347,50 @@ export async function pushWorkspaceToSheets(
     ])
   ];
 
+  const interviewRows = [
+    HEADERS.interviews,
+    ...(data.interviews ?? []).map((i) => [
+      i.id, cell(i.linkedApplicationId), i.company, i.jobTitle, String(i.roundNumber),
+      i.roundName, i.interviewType, i.scheduledAt, cell(i.locationOrLink),
+      cell(i.interviewerNames), i.status, cell(i.prepNotes), cell(i.postNotes),
+      cell(i.followUpAction), i.createdAt, i.updatedAt, cell(i.deletedAt)
+    ])
+  ];
+  const contactRows = [
+    HEADERS.contacts,
+    ...(data.contacts ?? []).map((c) => [
+      c.id, c.fullName, cell(c.roleTitle), c.company, c.relationshipType, cell(c.email),
+      cell(c.phoneOrWhatsapp), cell(c.linkedinUrl), JSON.stringify(c.linkedApplicationIds ?? []),
+      cell(c.lastContactedAt), cell(c.notes), c.createdAt, c.updatedAt, cell(c.deletedAt)
+    ])
+  ];
+  const careerEvidenceRows = [
+    HEADERS.careerEvidence,
+    ...(data.careerEvidence ?? []).map((e) => [
+      e.id, e.claimTitle, e.category, e.summary, cell(e.metricsOrImpact), e.sourceProvenance,
+      String(e.verified), JSON.stringify(e.linkedCvIds ?? []), JSON.stringify(e.tags ?? []),
+      e.createdAt, e.updatedAt, cell(e.deletedAt)
+    ])
+  ];
+  const evidenceInboxRows = [
+    HEADERS.evidenceInbox,
+    ...(data.evidenceInbox ?? []).map((e) => [
+      e.id, e.sourceChannel, e.sender, e.subjectOrTitle, e.receivedAt, e.rawExcerpt,
+      cell(e.extractedCompany), cell(e.extractedRole), cell(e.suggestedStatus),
+      cell(e.matchedApplicationId), e.status, cell(e.conflictNote), cell(e.confirmedAt),
+      e.createdAt, e.updatedAt, cell(e.deletedAt)
+    ])
+  ];
+  const careerProfileRows = [HEADERS.careerProfile, ['career_profile_json', JSON.stringify(data.careerProfile)]];
+  const cvRows = [
+    HEADERS.cvVersions,
+    ...(data.cvVersions ?? []).map((cv) => [
+      cv.id, cv.label, cv.fileName, cv.mimeType, cv.source, cell(cv.driveFileId),
+      cell(cv.driveUrl), cell(cv.targetFocus), String(cv.isPrimary), cell(cv.notes),
+      cv.createdAt, cv.updatedAt, cell(cv.deletedAt)
+    ])
+  ];
+
   const settingsRows = [
     HEADERS.settings,
     ['settings_json', JSON.stringify(data.settings)]
@@ -329,7 +410,10 @@ export async function pushWorkspaceToSheets(
       log.result,
       log.dataSource,
       log.correlationId,
-      log.schemaVersion
+      log.schemaVersion,
+      cell(log.errorCode),
+      log.beforeMetadata ? JSON.stringify(log.beforeMetadata) : '',
+      log.afterMetadata ? JSON.stringify(log.afterMetadata) : ''
     ])
   ];
 
@@ -340,6 +424,12 @@ export async function pushWorkspaceToSheets(
         `${TABS.opportunities}!A:Z`,
         `${TABS.applications}!A:Z`,
         `${TABS.actions}!A:Z`,
+        `${TABS.interviews}!A:Z`,
+        `${TABS.contacts}!A:Z`,
+        `${TABS.careerEvidence}!A:Z`,
+        `${TABS.evidenceInbox}!A:Z`,
+        `${TABS.careerProfile}!A:Z`,
+        `${TABS.cvVersions}!A:Z`,
         `${TABS.settings}!A:Z`,
         `${TABS.auditLogs}!A:Z`
       ]
@@ -354,6 +444,12 @@ export async function pushWorkspaceToSheets(
         { range: `${TABS.opportunities}!A1`, values: oppRows },
         { range: `${TABS.applications}!A1`, values: appRows },
         { range: `${TABS.actions}!A1`, values: actionRows },
+        { range: `${TABS.interviews}!A1`, values: interviewRows },
+        { range: `${TABS.contacts}!A1`, values: contactRows },
+        { range: `${TABS.careerEvidence}!A1`, values: careerEvidenceRows },
+        { range: `${TABS.evidenceInbox}!A1`, values: evidenceInboxRows },
+        { range: `${TABS.careerProfile}!A1`, values: careerProfileRows },
+        { range: `${TABS.cvVersions}!A1`, values: cvRows },
         { range: `${TABS.settings}!A1`, values: settingsRows },
         { range: `${TABS.auditLogs}!A1`, values: auditRows }
       ]
@@ -370,6 +466,10 @@ export async function pushWorkspaceToSheets(
     opportunitiesCount: data.opportunities.length,
     applicationsCount: data.applications.length,
     actionsCount: data.actions.length,
+    interviewsCount: (data.interviews ?? []).length,
+    contactsCount: (data.contacts ?? []).length,
+    careerEvidenceCount: (data.careerEvidence ?? []).length,
+    evidenceInboxCount: (data.evidenceInbox ?? []).length,
     syncedAt
   };
 }
@@ -392,6 +492,10 @@ export async function pullWorkspaceFromSheets(spreadsheetId: string): Promise<{
   opportunities: Opportunity[];
   applications: Application[];
   actions: ActionItem[];
+  interviews: InterviewRecord[];
+  contacts: ContactRecord[];
+  careerEvidence: CareerEvidence[];
+  evidenceInbox: EvidenceInboxItem[];
   settings: Partial<WorkspaceSettings> | null;
   syncedAt: string;
 }> {
@@ -401,6 +505,10 @@ export async function pullWorkspaceFromSheets(spreadsheetId: string): Promise<{
     `${TABS.opportunities}!A:Z`,
     `${TABS.applications}!A:Z`,
     `${TABS.actions}!A:Z`,
+    `${TABS.interviews}!A:Z`,
+    `${TABS.contacts}!A:Z`,
+    `${TABS.careerEvidence}!A:Z`,
+    `${TABS.evidenceInbox}!A:Z`,
     `${TABS.settings}!A:Z`
   ];
   const query = ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&');
@@ -408,7 +516,7 @@ export async function pullWorkspaceFromSheets(spreadsheetId: string): Promise<{
     valueRanges?: { range?: string; values?: string[][] }[];
   }>(`${SHEETS_API}/${spreadsheetId}/values:batchGet?${query}`);
 
-  const [oppRange, appRange, actRange, settingsRange] = res.valueRanges ?? [];
+  const [oppRange, appRange, actRange, intRange, conRange, evdRange, eviRange, settingsRange] = res.valueRanges ?? [];
 
   const opportunities: Opportunity[] = rowsToObjects(oppRange?.values)
     .filter((r) => r.id)
@@ -491,7 +599,41 @@ export async function pullWorkspaceFromSheets(spreadsheetId: string): Promise<{
     lastSyncDirection: 'pull'
   });
 
-  return { opportunities, applications, actions, settings, syncedAt };
+    const safeArr = (raw: string | undefined): string[] => {
+    if (!raw) return [];
+    try { const p = JSON.parse(raw); return Array.isArray(p) ? p.map(String) : []; } catch { return []; }
+  };
+  const interviews: InterviewRecord[] = rowsToObjects(intRange?.values).filter((r) => r.id).map((r) => ({
+    id: r.id, linkedApplicationId: r.linkedApplicationId || undefined, company: r.company || '', jobTitle: r.jobTitle || '',
+    roundNumber: Number(r.roundNumber) || 1, roundName: r.roundName || 'Round 1',
+    interviewType: (r.interviewType || 'Other') as InterviewRecord['interviewType'],
+    scheduledAt: r.scheduledAt || new Date().toISOString(), locationOrLink: r.locationOrLink || undefined,
+    interviewerNames: r.interviewerNames || undefined, status: (r.status || 'Scheduled') as InterviewRecord['status'],
+    prepNotes: r.prepNotes || undefined, postNotes: r.postNotes || undefined, followUpAction: r.followUpAction || undefined,
+    createdAt: r.createdAt || new Date().toISOString(), updatedAt: r.updatedAt || new Date().toISOString(), deletedAt: r.deletedAt || null
+  }));
+  const contacts: ContactRecord[] = rowsToObjects(conRange?.values).filter((r) => r.id).map((r) => ({
+    id: r.id, fullName: r.fullName || '', roleTitle: r.roleTitle || undefined, company: r.company || '',
+    relationshipType: (r.relationshipType || 'Recruiter') as ContactRecord['relationshipType'],
+    email: r.email || undefined, phoneOrWhatsapp: r.phoneOrWhatsapp || undefined, linkedinUrl: r.linkedinUrl || undefined,
+    linkedApplicationIds: safeArr(r.linkedApplicationIds), lastContactedAt: r.lastContactedAt || undefined,
+    notes: r.notes || undefined, createdAt: r.createdAt || new Date().toISOString(), updatedAt: r.updatedAt || new Date().toISOString(), deletedAt: r.deletedAt || null
+  }));
+  const careerEvidence: CareerEvidence[] = rowsToObjects(evdRange?.values).filter((r) => r.id).map((r) => ({
+    id: r.id, claimTitle: r.claimTitle || '', category: (r.category || 'Achievement') as CareerEvidence['category'],
+    summary: r.summary || '', metricsOrImpact: r.metricsOrImpact || undefined, sourceProvenance: r.sourceProvenance || '',
+    verified: r.verified === 'true', linkedCvIds: safeArr(r.linkedCvIds), tags: safeArr(r.tags),
+    createdAt: r.createdAt || new Date().toISOString(), updatedAt: r.updatedAt || new Date().toISOString(), deletedAt: r.deletedAt || null
+  }));
+  const evidenceInbox: EvidenceInboxItem[] = rowsToObjects(eviRange?.values).filter((r) => r.id).map((r) => ({
+    id: r.id, sourceChannel: (r.sourceChannel || 'Other') as EvidenceInboxItem['sourceChannel'],
+    sender: r.sender || '', subjectOrTitle: r.subjectOrTitle || '', receivedAt: r.receivedAt || new Date().toISOString(),
+    rawExcerpt: r.rawExcerpt || '', extractedCompany: r.extractedCompany || undefined, extractedRole: r.extractedRole || undefined,
+    suggestedStatus: r.suggestedStatus || undefined, matchedApplicationId: r.matchedApplicationId || undefined,
+    status: (r.status || 'Unreviewed') as EvidenceInboxItem['status'], conflictNote: r.conflictNote || undefined,
+    confirmedAt: r.confirmedAt || null, createdAt: r.createdAt || new Date().toISOString(), updatedAt: r.updatedAt || new Date().toISOString(), deletedAt: r.deletedAt || null
+  }));
+  return { opportunities, applications, actions, interviews, contacts, careerEvidence, evidenceInbox, settings, syncedAt };
 }
 
 export async function appendPatrolLogToSheets(

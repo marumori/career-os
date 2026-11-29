@@ -26,11 +26,7 @@ export type EntityPrefix =
   | 'AUD'
   | 'INTG';
 
-export type RefreshState =
-  | 'idle'
-  | 'loading'
-  | 'success'
-  | 'error';
+export type RefreshState = 'idle' | 'loading' | 'success' | 'error';
 
 export interface Opportunity {
   id: string;
@@ -85,6 +81,89 @@ export interface ActionItem {
   createdAt: string;
   updatedAt: string;
   completedAt?: string | null;
+  deletedAt?: string | null;
+}
+
+export interface InterviewRecord {
+  id: string;
+  linkedApplicationId?: string;
+  company: string;
+  jobTitle: string;
+  roundNumber: number;
+  roundName: string;
+  interviewType:
+    | 'HR Screening'
+    | 'Hiring Manager'
+    | 'Technical / Case'
+    | 'Panel'
+    | 'Executive / Final'
+    | 'Other';
+  scheduledAt: string;
+  locationOrLink?: string;
+  interviewerNames?: string;
+  status: 'Scheduled' | 'Completed' | 'Rescheduled' | 'Cancelled' | 'Passed' | 'Rejected';
+  prepNotes?: string;
+  postNotes?: string;
+  followUpAction?: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface ContactRecord {
+  id: string;
+  fullName: string;
+  roleTitle?: string;
+  company: string;
+  relationshipType: 'Recruiter' | 'Hiring Manager' | 'Referral' | 'Peer' | 'Executive' | 'Other';
+  email?: string;
+  phoneOrWhatsapp?: string;
+  linkedinUrl?: string;
+  linkedApplicationIds?: string[];
+  lastContactedAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface CareerEvidence {
+  id: string;
+  claimTitle: string;
+  category:
+    | 'Achievement'
+    | 'Leadership'
+    | 'Technical / Domain'
+    | 'Compliance / Risk'
+    | 'Certification'
+    | 'Project';
+  summary: string;
+  metricsOrImpact?: string;
+  sourceProvenance: string;
+  verified: boolean;
+  linkedCvIds?: string[];
+  tags?: string[];
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface EvidenceInboxItem {
+  id: string;
+  sourceChannel: 'Manual Email' | 'Manual WhatsApp' | 'LinkedIn Assisted' | 'Other';
+  sender: string;
+  subjectOrTitle: string;
+  receivedAt: string;
+  rawExcerpt: string;
+  extractedCompany?: string;
+  extractedRole?: string;
+  suggestedStatus?: string;
+  matchedApplicationId?: string;
+  status: 'Unreviewed' | 'Matched' | 'Duplicate' | 'Conflict' | 'Confirmed' | 'Dismissed';
+  conflictNote?: string;
+  confirmedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
   deletedAt?: string | null;
 }
 
@@ -168,6 +247,8 @@ export interface PatrolLogEntry {
   summary: string;
 }
 
+export type AuditActor = 'user' | 'system' | 'sync' | 'migration';
+
 export type AuditEventType =
   | 'READ'
   | 'CREATE'
@@ -178,6 +259,9 @@ export type AuditEventType =
   | 'DISCONNECT'
   | 'EXPORT'
   | 'MIGRATION'
+  | 'SYNC'
+  | 'RESTORE'
+  | 'SYSTEM'
   | 'ERROR';
 
 export type AuditDataSource = 'local_workspace' | 'google_sheets' | 'google_drive';
@@ -185,7 +269,7 @@ export type AuditDataSource = 'local_workspace' | 'google_sheets' | 'google_driv
 export interface AuditEvent {
   auditId: string;
   timestamp: string;
-  actor: 'user' | 'system';
+  actor: AuditActor;
   eventType: AuditEventType;
   action: string;
   module: ModuleId;
@@ -225,6 +309,10 @@ export interface WorkspaceData {
   opportunities: Opportunity[];
   applications: Application[];
   actions: ActionItem[];
+  interviews: InterviewRecord[];
+  contacts: ContactRecord[];
+  careerEvidence: CareerEvidence[];
+  evidenceInbox: EvidenceInboxItem[];
   cvVersions: CvVersion[];
   careerProfile: CareerProfile;
   patrolLogs: PatrolLogEntry[];
@@ -254,5 +342,9 @@ export interface SyncResult {
   opportunitiesCount: number;
   applicationsCount: number;
   actionsCount: number;
+  interviewsCount?: number;
+  contactsCount?: number;
+  careerEvidenceCount?: number;
+  evidenceInboxCount?: number;
   syncedAt: string;
 }

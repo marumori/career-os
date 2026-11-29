@@ -62,10 +62,10 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     },
     {
       done: activeOpportunities.length > 0,
-      title: isZh ? '3. 用 LinkedIn 爬蟲抓取第一個職位機會' : '3. Crawl Your First LinkedIn Job',
+      title: isZh ? '3. 透過輔助搜尋或手動新增第一個職位機會' : '3. Capture Your First Opportunity',
       desc: isZh
-        ? '直接輸入關鍵字即時抓取 LinkedIn 職缺並一鍵收藏到工作空間。'
-        : 'Search live LinkedIn postings by keyword and save roles in one click.',
+        ? '輸入關鍵字進行公開職缺輔助搜尋，或手動貼上職位資訊並一鍵收藏到工作空間。'
+        : 'Use assisted public job search or manual capture to save roles in one click.',
       cta: isZh ? '前往職位機會' : 'Open Opportunities',
       target: 'opportunities' as ModuleId,
       icon: Compass
@@ -125,8 +125,8 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '完成這三步後即可開始用 LinkedIn 抓職缺並同步到你的 Google Sheets。'
-                  : 'Complete these 3 steps to crawl LinkedIn jobs and sync with Google Sheets.'}
+                  ? '完成這三步後即可管理職位機會、投遞進度並同步到你的 Google Sheets。'
+                  : 'Complete these 3 steps to capture opportunities and sync with Google Sheets.'}
               </p>
             </div>
             <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
