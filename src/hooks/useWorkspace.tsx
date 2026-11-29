@@ -18,7 +18,7 @@ import {
   WorkspaceSettings
 } from '../types';
 import { DEFAULT_SETTINGS } from '../lib/config/defaults';
-import { importLinkedInJobs } from '../lib/linkedin/linkedin';
+import { importLinkedInJobs, saveSingleJob } from '../lib/linkedin/linkedin';
 import { convertCvToMarkdown, markdownFileName } from '../lib/cv/toMarkdown';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
 import { DEFAULT_CAREER_PROFILE, localWorkspace } from '../lib/storage/localWorkspace';
@@ -40,9 +40,10 @@ import {
   appendPatrolLogToSheets,
   bindExistingSpreadsheet,
   findOrCreateCareerSpreadsheet,
-  pullWorkspaceFromSheets,
-  pushWorkspaceToSheets
+  readSheetChanges,
+  writeWorkspaceToSheets
 } from '../lib/google/sheetsSync';
+import { readAutoApplyUpdates } from '../lib/updates/updates';
 import {
   createCareerDriveFolder,
   downloadDriveFileForAts,
@@ -131,6 +132,43 @@ interface WorkspaceContextValue {
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
+/**
+ * Two-way sync with the user's Career OS Sheet: read what changed in the sheet
+ * (by the user or their AI patrol), merge it locally, optionally auto-apply
+ * matched updates, then write the merged result back.
+ */
+function syncSummary(r: { sheetEdits: number; newUpdates: number; autoApplied: number; applications: number }, zh: boolean): string {
+  if (zh) {
+    return `已與 Google Sheet 同步：${r.applications} 個申請${r.sheetEdits ? `，讀入 Sheet 內 ${r.sheetEdits} 項改動` : ''}${r.newUpdates ? `，${r.newUpdates} 則新求職動態` : ''}${r.autoApplied ? `（${r.autoApplied} 則已自動更新狀態）` : ''}。`;
+  }
+  return `Synced with Google Sheet: ${r.applications} applications${r.sheetEdits ? `, ${r.sheetEdits} changes read from the sheet` : ''}${r.newUpdates ? `, ${r.newUpdates} new updates` : ''}${r.autoApplied ? ` (${r.autoApplied} statuses updated automatically)` : ''}.`;
+}
+
+async function syncWithSheet(spreadsheetId: string): Promise<{ sheetEdits: number; newUpdates: number; autoApplied: number; applications: number }> {
+  const local = localWorkspace.loadAll('init');
+  const changes = await readSheetChanges(spreadsheetId, local);
+  localWorkspace.mergeFromRemote(changes);
+  let autoApplied = 0;
+  if (readAutoApplyUpdates()) {
+    const apps = localWorkspace.loadAll('init').applications;
+    for (const u of changes.newUpdates) {
+      const app = apps.find((a) => a.id === u.matchedApplicationId && !a.deletedAt);
+      if (!app || !u.suggestedStatus || u.suggestedStatus === app.status) continue;
+      localWorkspace.updateApplication(app.id, { status: u.suggestedStatus });
+      localWorkspace.updateEvidenceInboxItem(u.id, {
+        status: 'Confirmed',
+        autoApplied: true,
+        previousStatus: app.status,
+        confirmedAt: new Date().toISOString()
+      });
+      autoApplied++;
+    }
+  }
+  const merged = localWorkspace.loadAll('init');
+  const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history);
+  return { sheetEdits: changes.sheetEdits, newUpdates: changes.newUpdates.length, autoApplied, applications: res.applicationsCount };
+}
+
 const EMPTY_WORKSPACE: WorkspaceData = {
   opportunities: [],
   applications: [],
@@ -159,6 +197,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const autoPushTimerRef = useRef<number | null>(null);
+  const reloadSilentlyRef = useRef<(() => void) | null>(null);
 
   const load = useCallback((trigger: 'init' | 'refresh') => {
     setRefreshState('loading');
@@ -182,6 +221,32 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  reloadSilentlyRef.current = reloadSilently;
+
+  // Automatic check for changes your AI patrol (or you) made in the Sheet:
+  // shortly after opening, then every 10 minutes while the tab is visible.
+  useEffect(() => {
+    const tick = () => {
+      const conn = readGoogleConnection();
+      if (!conn.connected || !conn.spreadsheetId || !hasLiveGoogleToken() || document.hidden) return;
+      syncWithSheet(conn.spreadsheetId)
+        .then((r) => {
+          setGoogleConnection(readGoogleConnection());
+          reloadSilently();
+          if (r.newUpdates > 0 || r.sheetEdits > 0) {
+            setSyncNotice(syncSummary(r, localWorkspace.loadAll('init').settings.language === 'zh-HK'));
+          }
+        })
+        .catch(() => undefined);
+    };
+    const first = window.setTimeout(tick, 2500);
+    const every = window.setInterval(tick, 10 * 60 * 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, [reloadSilently]);
+
   const scheduleAutoSheetSync = useCallback(() => {
     const conn = readGoogleConnection();
     // Background sync only while this tab holds a live Google token; never pop up sign-in on its own.
@@ -192,10 +257,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     autoPushTimerRef.current = window.setTimeout(() => {
       const latestConn = readGoogleConnection();
       if (!latestConn.connected || !latestConn.spreadsheetId) return;
-      const latestData = localWorkspace.loadAll('init');
-      pushWorkspaceToSheets(latestConn.spreadsheetId, latestData)
-        .then(() => {
+      syncWithSheet(latestConn.spreadsheetId)
+        .then((r) => {
           setGoogleConnection(readGoogleConnection());
+          if (r.sheetEdits > 0) reloadSilentlyRef.current?.();
         })
         .catch(() => {
           // Silent background retry next mutation
@@ -234,7 +299,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const res = importLinkedInJobs(jobs);
           reloadSilently();
           scheduleAutoSheetSync();
-          setSyncNotice(`Imported ${res.added} LinkedIn jobs (${res.skipped} already saved) into Opportunities.`);
+          setSyncNotice(
+            current0().settings.language === 'zh-HK'
+              ? `已從 LinkedIn 匯入 ${res.added} 個職位${res.skipped ? `（${res.skipped} 個已存在）` : ''}，並計算 ATS Fit。下一步：在「職位」揀選要申請的職位。`
+              : `Imported ${res.added} LinkedIn jobs${res.skipped ? ` (${res.skipped} already saved)` : ''} with ATS fit scores. Next: pick the ones to apply for in Jobs.`
+          );
         } catch {
           setErrorMessage('Could not read the LinkedIn import. Please run the bookmarklet again.');
         }
@@ -251,56 +320,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const liId = param('li_id') || '';
         const liDesc = param('li_desc') || '';
 
-        const current = localWorkspace.loadAll('init');
-        const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions[0];
-        const effectiveProfile: CareerProfile = {
-          ...current.careerProfile,
-          atsKeywords:
-            primary?.atsKeywords && primary.atsKeywords.length > 0
-              ? primary.atsKeywords
-              : current.careerProfile.atsKeywords
-        };
-
-        const isDup = current.opportunities.some(
-          (o) =>
-            !o.deletedAt &&
-            ((liId && o.requisitionId?.toLowerCase() === `li-${liId.toLowerCase()}`) ||
-              (liUrl && o.canonicalUrl?.split('?')[0].toLowerCase() === liUrl.toLowerCase()) ||
-              (o.company.toLowerCase() === liCompany.toLowerCase() &&
-                o.jobTitle.toLowerCase() === liTitle.toLowerCase()))
-        );
-
-        if (isDup) {
-          setSyncNotice(`Already in Opportunities (deduplicated): ${liTitle} @ ${liCompany}`);
+        const res = saveSingleJob({
+          title: liTitle,
+          company: liCompany,
+          location: liLocation,
+          url: liUrl,
+          linkedInId: liId,
+          description: liDesc,
+          source: 'LinkedIn'
+        });
+        reloadSilently();
+        const zh = current0().settings.language === 'zh-HK';
+        if (res.status === 'duplicate') {
+          setSyncNotice(zh ? `已在「職位」內：${liTitle} @ ${liCompany}${liDesc ? '（已補上 JD）' : ''}` : `Already in Jobs: ${liTitle} @ ${liCompany}${liDesc ? ' (job description added)' : ''}`);
         } else {
-          const fit = evaluateJobAtsFit(
-            {
-              jobTitle: liTitle,
-              company: liCompany,
-              location: liLocation,
-              descriptionSnippet: liDesc
-            },
-            effectiveProfile
-          );
-          localWorkspace.createOpportunity({
-            company: liCompany,
-            jobTitle: liTitle,
-            opportunityType: current.settings.opportunityTypes[0] ?? 'Permanent',
-            jobSource: 'LinkedIn',
-            location: liLocation,
-            requisitionId: liId ? `LI-${liId}` : undefined,
-            canonicalUrl: liUrl || undefined,
-            status: fit.tier === 'priority' ? 'Interested' : 'Evaluating',
-            atsFitScore: fit.score,
-            atsMatchedKeywords: fit.matchedKeywords,
-            atsMissingKeywords: fit.missingKeywords,
-            atsBenchmarks: fit.benchmarkTags,
-            notes: `[已驗證：LinkedIn Tab] ATS Fit ${fit.score}/100 · ${fit.rationale}`
-          });
-          reloadSilently();
           scheduleAutoSheetSync();
           setSyncNotice(
-            `Saved "${liTitle} @ ${liCompany}" (ATS Fit ${fit.score}/100) to Dashboard & auto-syncing to Google Sheet.`
+            zh
+              ? `已儲存「${liTitle} @ ${liCompany}」，ATS Fit ${res.score}/100。下一步：在 CV 審閱用這個 JD 改寫 CV。`
+              : `Saved "${liTitle} @ ${liCompany}" (ATS Fit ${res.score}/100). Next: tailor your CV to it in CV Review.`
           );
         }
 
@@ -803,39 +841,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     pushToGoogleSheets: async () => {
       await runSyncAction(async () => {
         const conn = readGoogleConnection();
-        if (!conn.spreadsheetId) {
-          throw new Error('Create or connect a Google Sheet first.');
-        }
-        const latest = localWorkspace.loadAll('init');
-        const res = await pushWorkspaceToSheets(conn.spreadsheetId, latest);
+        if (!conn.spreadsheetId) throw new Error('Create or connect a Google Sheet first.');
+        const r = await syncWithSheet(conn.spreadsheetId);
         appendAuditEvent({
-          eventType: 'EXPORT',
-          action: 'Push Workspace to Google Sheets',
+          eventType: 'SYNC',
+          action: 'Two-way sync with Google Sheet',
           module: 'integrations',
-          operation: 'google.sheets.push',
+          operation: 'google.sheets.sync',
           dataSource: 'google_sheets',
-          afterMetadata: {
-            opportunities: res.opportunitiesCount,
-            applications: res.applicationsCount,
-            actions: res.actionsCount
-          }
+          afterMetadata: r
         });
-        setSyncNotice(
-          `Pushed ${res.opportunitiesCount} opportunities, ${res.applicationsCount} applications, and ${res.actionsCount} actions to Google Sheets.`
-        );
+        setSyncNotice(syncSummary(r, data.settings.language === 'zh-HK'));
       });
     },
     pullFromGoogleSheets: async () => {
       await runSyncAction(async () => {
         const conn = readGoogleConnection();
-        if (!conn.spreadsheetId) {
-          throw new Error('Create or connect a Google Sheet first.');
-        }
-        const remote = await pullWorkspaceFromSheets(conn.spreadsheetId);
-        const merged = localWorkspace.mergeFromRemote(remote);
-        setSyncNotice(
-          `Pulled & merged from Google Sheets (${merged.opportunities} opportunities, ${merged.applications} applications, ${merged.actions} actions).`
-        );
+        if (!conn.spreadsheetId) throw new Error('Create or connect a Google Sheet first.');
+        const r = await syncWithSheet(conn.spreadsheetId);
+        setSyncNotice(syncSummary(r, data.settings.language === 'zh-HK'));
       });
     },
     createDriveFolder: async (folderName?: string) => {

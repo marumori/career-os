@@ -99,3 +99,62 @@ export function importLinkedInJobs(jobs: BulkJob[]): { added: number; skipped: n
   }
   return { added, skipped };
 }
+
+export interface SingleJobInput {
+  title: string;
+  company: string;
+  location?: string;
+  url?: string;
+  linkedInId?: string;
+  description?: string;
+  source?: string;
+}
+
+/**
+ * Save one job (from the "save this job" bookmark or a pasted JD) with an ATS fit
+ * score. The job description is kept so CV Review can match against it later.
+ */
+export function saveSingleJob(input: SingleJobInput): { status: 'added' | 'duplicate'; score?: number; id?: string } {
+  const current = localWorkspace.loadAll('init');
+  const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions.find((c) => !c.deletedAt);
+  const profile: CareerProfile = {
+    ...current.careerProfile,
+    atsKeywords: primary?.atsKeywords?.length ? primary.atsKeywords : current.careerProfile.atsKeywords
+  };
+  const title = input.title.trim().slice(0, 200);
+  const company = (input.company.trim() || 'Unknown company').slice(0, 200);
+  const url = (input.url || '').trim().split('?')[0];
+  const liId = (input.linkedInId || /\/jobs\/view\/(\d+)/.exec(url)?.[1] || '').replace(/\D/g, '');
+  const dup = current.opportunities.find(
+    (o) =>
+      !o.deletedAt &&
+      ((liId && o.requisitionId?.toLowerCase() === `li-${liId}`) ||
+        (url && o.canonicalUrl?.split('?')[0].toLowerCase() === url.toLowerCase()) ||
+        (o.company.toLowerCase() === company.toLowerCase() && o.jobTitle.toLowerCase() === title.toLowerCase()))
+  );
+  const description = (input.description || '').trim().slice(0, 8000);
+  if (dup) {
+    if (description && !dup.jobDescription) localWorkspace.updateOpportunity(dup.id, { jobDescription: description });
+    return { status: 'duplicate', id: dup.id, score: dup.atsFitScore };
+  }
+  const location = (input.location || '').trim() || profile.preferredLocation || '';
+  const fit = evaluateJobAtsFit({ jobTitle: title, company, location, descriptionSnippet: description }, profile);
+  const isLinkedIn = /linkedin\.com/i.test(url) || input.source === 'LinkedIn';
+  const created = localWorkspace.createOpportunity({
+    company,
+    jobTitle: title,
+    opportunityType: current.settings.opportunityTypes[0] ?? 'Permanent',
+    jobSource: isLinkedIn ? 'LinkedIn' : input.source || 'Other',
+    location,
+    requisitionId: liId ? `LI-${liId}` : undefined,
+    canonicalUrl: /^https:\/\//.test(url) ? url : undefined,
+    status: fit.tier === 'priority' ? 'Interested' : 'Evaluating',
+    atsFitScore: fit.score,
+    atsMatchedKeywords: fit.matchedKeywords,
+    atsMissingKeywords: fit.missingKeywords,
+    atsBenchmarks: fit.benchmarkTags,
+    jobDescription: description || undefined,
+    notes: `${description ? '[已驗證：JD]' : '[公開推論]'} ATS Fit ${fit.score}/100 · ${fit.rationale}`
+  });
+  return { status: 'added', score: fit.score, id: created.id };
+}

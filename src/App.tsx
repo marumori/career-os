@@ -33,8 +33,19 @@ const AppShell: React.FC = () => {
 
   useEffect(() => {
     const open = () => setShowSetup(true);
+    const nav = (e: Event) => {
+      const id = (e as CustomEvent<ModuleId>).detail;
+      if (id) {
+        setActiveModule(id);
+        window.scrollTo({ top: 0 });
+      }
+    };
     window.addEventListener('career-os:open-setup', open);
-    return () => window.removeEventListener('career-os:open-setup', open);
+    window.addEventListener('career-os:navigate', nav);
+    return () => {
+      window.removeEventListener('career-os:open-setup', open);
+      window.removeEventListener('career-os:navigate', nav);
+    };
   }, []);
 
   const renderModule = () => {

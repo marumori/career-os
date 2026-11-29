@@ -1,23 +1,33 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowRight,
+  BellRing,
+  Bot,
   Briefcase,
-  CheckCircle2,
+  CalendarClock,
+  Check,
   CheckSquare,
-  Circle,
+  ClipboardList,
   Compass,
   FileText,
-  History,
-  Plug
+  Plug,
+  ShieldCheck
 } from 'lucide-react';
 import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { formatDateBySetting } from '../../lib/config/defaults';
-import { EmptyState, LoadingState, RefreshButton } from '../../components/StateViews';
+import { LoadingState } from '../../components/StateViews';
+import { readCvReviews } from '../../lib/storage/cvReviews';
 
+const ACTIVE_STATUSES = ['Applied', 'Screening', 'Interviewing', 'Offer'];
+
+/**
+ * Home: a guided hub. It shows where the user is in the job-search journey
+ * (set up → find → tailor CV → apply & track → automate), the one next step,
+ * and what needs attention today.
+ */
 export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ onNavigate }) => {
   const {
-    t,
     data,
     refreshState,
     googleConnection,
@@ -25,239 +35,290 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     activeApplications,
     activeActions,
     activeCvVersions,
+    activeInterviews,
+    activeEvidenceInbox,
     overdueActionsCount
   } = useWorkspace();
-
   const isZh = data.settings.language === 'zh-HK';
+  const L = (en: string, zh: string) => (isZh ? zh : en);
 
-  if (refreshState === 'loading' && data.auditLogs.length === 0) {
-    return <LoadingState />;
-  }
+  const reviewsCount = useMemo(() => readCvReviews().length, []);
+  const patrolReady = useMemo(() => {
+    try {
+      return Boolean(localStorage.getItem('career_os_v5_patrol_copied')) || activeEvidenceInbox.some((e) => e.sourceChannel === 'AI Patrol');
+    } catch {
+      return false;
+    }
+  }, [activeEvidenceInbox]);
 
+  if (refreshState === 'loading' && data.auditLogs.length === 0) return <LoadingState />;
+
+  const hasCv = activeCvVersions.length > 0;
+  const hasGoogle = googleConnection.connected && Boolean(googleConnection.spreadsheetId);
+  const jobsToDecide = activeOpportunities.filter((o) => (o.status === 'Evaluating' || o.status === 'Interested') && !o.linkedApplicationId);
+  const updatesToReview = activeEvidenceInbox.filter((e) => ['Unreviewed', 'Matched', 'Conflict'].includes(e.status));
+  const now = Date.now();
+  const upcomingInterviews = activeInterviews
+    .filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled')
+    .filter((i) => {
+      const t = new Date(i.scheduledAt).getTime();
+      return t >= now - 3600_000 && t <= now + 7 * 86400_000;
+    })
+    .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
   const pendingActions = activeActions
     .filter((a) => a.status !== 'Completed')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
     .slice(0, 5);
 
-  const onboardingSteps = [
+  const journey: { done: boolean; title: string; desc: string; cta: string; target: ModuleId | 'setup'; icon: React.ComponentType<{ className?: string }> }[] = [
     {
-      done: googleConnection.connected && googleConnection.sheetsConnected,
-      title: isZh ? '1. 連接 Google 帳戶並建立試算表' : '1. Connect Google & Create Sheet',
-      desc: isZh
-        ? '開啟雲端同步與 Google Drive 備份，換裝置也不遺失資料。'
-        : 'Enable cloud sync and Google Drive backups across devices.',
-      cta: isZh ? '前往外部整合' : 'Open Integrations',
-      target: 'integrations' as ModuleId,
+      done: hasCv && hasGoogle,
+      title: L('Set up', '設定'),
+      desc: hasCv
+        ? hasGoogle
+          ? L('CV, ATS keywords and your Google Sheet are ready.', 'CV、ATS 關鍵字及 Google Sheet 已準備好。')
+          : L('Connect Google so your data is saved in your own Drive.', '連接 Google，資料會存到你自己的 Drive。')
+        : L('Upload your CV and connect Google. Takes about 3 minutes.', '上傳 CV 並連接 Google，約 3 分鐘。'),
+      cta: hasCv ? L('Connect Google', '連接 Google') : L('Start setup', '開始設定'),
+      target: hasCv ? 'integrations' : 'setup',
       icon: Plug
     },
     {
-      done: activeCvVersions.length > 0,
-      title: isZh ? '2. 上傳 CV 至 Google Drive 或掛接履歷' : '2. Upload or Link Your First CV',
-      desc: isZh
-        ? '建立 CV 版本庫（CV-001），投遞申請時可直接記錄使用版本。'
-        : 'Build your CV registry so every application tracks which CV you sent.',
-      cta: isZh ? '前往個人職涯與 CV' : 'Open My Career & CV',
-      target: 'career' as ModuleId,
-      icon: FileText
+      done: activeOpportunities.length > 0,
+      title: L('Find jobs', '找職位'),
+      desc: L('Search LinkedIn and bring the jobs back with an ATS fit score.', '搜尋 LinkedIn，把職位連 ATS Fit 分數帶回來。'),
+      cta: L('Find jobs', '找職位'),
+      target: 'opportunities',
+      icon: Compass
     },
     {
-      done: activeOpportunities.length > 0,
-      title: isZh ? '3. 透過輔助搜尋或手動新增第一個職位機會' : '3. Capture Your First Opportunity',
-      desc: isZh
-        ? '輸入關鍵字進行公開職缺輔助搜尋，或手動貼上職位資訊並一鍵收藏到工作空間。'
-        : 'Use assisted public job search or manual capture to save roles in one click.',
-      cta: isZh ? '前往職位機會' : 'Open Opportunities',
-      target: 'opportunities' as ModuleId,
-      icon: Compass
+      done: reviewsCount > 0,
+      title: L('Tailor your CV', '改寫 CV'),
+      desc: L('Get an HR review of your CV and a rewrite for the job you want.', '由 HR 角度審閱 CV，並按目標職位改寫。'),
+      cta: L('Review my CV', '審閱 CV'),
+      target: 'cv-review',
+      icon: ClipboardList
+    },
+    {
+      done: activeApplications.length > 0,
+      title: L('Apply & track', '申請與追蹤'),
+      desc: L('Mark jobs as applied and keep every status and next step in one list.', '把職位標記為已申請，所有狀態及下一步集中一處。'),
+      cta: L('Track applications', '追蹤申請'),
+      target: activeApplications.length ? 'applications' : 'opportunities',
+      icon: Briefcase
+    },
+    {
+      done: patrolReady,
+      title: L('Automate', '自動化'),
+      desc: L('Let your own AI check your job emails daily and update your sheet.', '讓你自己的 AI 每日檢查求職郵件並更新 Sheet。'),
+      cta: L('Set up AI patrol', '設定 AI 巡檢'),
+      target: 'ai',
+      icon: Bot
     }
   ];
+  const nextIdx = journey.findIndex((j) => !j.done);
+  const doneCount = journey.filter((j) => j.done).length;
+  const go = (target: ModuleId | 'setup') =>
+    target === 'setup' ? window.dispatchEvent(new Event('career-os:open-setup')) : onNavigate(target);
 
-  const completedOnboardingCount = onboardingSteps.filter((s) => s.done).length;
-
-  const cards = [
+  const today = [
     {
-      label: t.overview.totalOpportunities,
-      value: activeOpportunities.length,
-      icon: Compass,
-      target: 'opportunities' as ModuleId,
+      count: updatesToReview.length,
+      label: L('updates to review', '則求職動態待處理'),
+      hint: L('Replies, interview invites, rejections', '回覆、面試邀請、拒絕信'),
+      target: 'evidence' as ModuleId,
+      icon: BellRing,
       tone: 'text-indigo-600 bg-indigo-50'
     },
     {
-      label: t.overview.activeApplications,
-      value: activeApplications.length,
-      icon: Briefcase,
-      target: 'applications' as ModuleId,
-      tone: 'text-emerald-600 bg-emerald-50'
-    },
-    {
-      label: isZh ? 'CV 版本庫 (CV)' : 'CV Versions (CV)',
-      value: activeCvVersions.length,
-      icon: FileText,
-      target: 'career' as ModuleId,
-      tone: 'text-sky-600 bg-sky-50'
-    },
-    {
-      label: t.overview.overdueActions,
-      value: overdueActionsCount,
-      icon: CheckSquare,
+      count: overdueActionsCount,
+      label: L('follow-ups due', '個跟進已到期'),
+      hint: L('Things you planned to do', '你計劃要做的事'),
       target: 'actions' as ModuleId,
-      tone: overdueActionsCount > 0 ? 'text-rose-600 bg-rose-50' : 'text-slate-600 bg-slate-100'
+      icon: CheckSquare,
+      tone: overdueActionsCount ? 'text-rose-600 bg-rose-50' : 'text-slate-500 bg-slate-100'
+    },
+    {
+      count: upcomingInterviews.length,
+      label: L('interviews in 7 days', '個面試（7 日內）'),
+      hint: upcomingInterviews[0] ? `${upcomingInterviews[0].company} · ${upcomingInterviews[0].scheduledAt.slice(0, 10)}` : L('Nothing scheduled', '未有安排'),
+      target: 'interviews' as ModuleId,
+      icon: CalendarClock,
+      tone: 'text-amber-600 bg-amber-50'
+    },
+    {
+      count: jobsToDecide.length,
+      label: L('jobs to decide on', '個職位待決定'),
+      hint: L('Apply, shortlist or skip', '申請、收藏或略過'),
+      target: 'opportunities' as ModuleId,
+      icon: Compass,
+      tone: 'text-emerald-600 bg-emerald-50'
     }
   ];
 
+  const pipeline = ACTIVE_STATUSES.map((st) => ({ st, n: activeApplications.filter((a) => a.status === st).length }));
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">{t.overview.title}</h1>
-          <p className="text-sm text-slate-500">{t.overview.subtitle}</p>
-        </div>
-        <RefreshButton />
+      <div>
+        <h1 className="text-xl font-bold text-slate-900">
+          {data.careerProfile.fullName ? L(`Hi ${data.careerProfile.fullName.split(' ')[0]}`, `${data.careerProfile.fullName}，你好`) : L('Your job search', '你的求職進度')}
+        </h1>
+        <p className="text-sm text-slate-500">
+          {nextIdx === -1
+            ? L('Everything is set up. Here is what needs you today.', '全部已設定好。以下是今天要處理的事。')
+            : L(`Step ${nextIdx + 1} of 5: ${journey[nextIdx].title}.`, `第 ${nextIdx + 1} / 5 步：${journey[nextIdx].title}。`)}
+        </p>
       </div>
 
-      {/* 3-Step Guided Onboarding */}
-      {completedOnboardingCount < onboardingSteps.length && (
-        <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                {isZh ? '快速開始指南（3 步啟用 Career OS）' : 'Getting Started (3 Steps to Launch Career OS)'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {isZh
-                  ? '完成這三步後即可管理職位機會、投遞進度並同步到你的 Google Sheets。'
-                  : 'Complete these 3 steps to capture opportunities and sync with Google Sheets.'}
-              </p>
-            </div>
-            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
-              {completedOnboardingCount} / {onboardingSteps.length} {isZh ? '已完成' : 'Done'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            {onboardingSteps.map((step) => (
-              <div
-                key={step.title}
-                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
-                  step.done
-                    ? 'border-emerald-200 bg-emerald-50/50'
-                    : 'border-slate-200 bg-slate-50/60 hover:border-indigo-300'
+      {/* Journey */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-900">{L('Your path', '你的求職路線')}</h2>
+          <span className="text-xs font-medium text-slate-500">
+            {doneCount}/5 {L('done', '完成')}
+          </span>
+        </div>
+        <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full bg-indigo-600 transition-all duration-500" style={{ width: `${(doneCount / 5) * 100}%` }} />
+        </div>
+        <ol className="grid gap-2 md:grid-cols-5">
+          {journey.map((j, i) => {
+            const Icon = j.icon;
+            const isNext = i === nextIdx;
+            return (
+              <li
+                key={j.title}
+                className={`flex gap-3 rounded-xl border p-3 md:flex-col md:gap-2 ${
+                  isNext ? 'border-indigo-300 bg-indigo-50/60 ring-1 ring-indigo-200' : j.done ? 'border-emerald-100 bg-emerald-50/40' : 'border-slate-200'
                 }`}
               >
-                <div>
-                  <div className="flex items-start gap-2">
-                    {step.done ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                    ) : (
-                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                    )}
-                    <div>
-                      <div className="text-xs font-semibold text-slate-900">{step.title}</div>
-                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{step.desc}</p>
-                    </div>
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                    j.done ? 'bg-emerald-500 text-white' : isNext ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  {j.done ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-900">
+                    {i + 1}. {j.title}
                   </div>
-                </div>
-
-                <div className="mt-3">
-                  {step.done ? (
-                    <span className="text-[11px] font-semibold text-emerald-700">
-                      {isZh ? '已完成 ✓' : 'Completed ✓'}
-                    </span>
-                  ) : (
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{j.desc}</p>
+                  {(isNext || !j.done) && (
                     <button
                       type="button"
-                      onClick={() => onNavigate(step.target)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                      onClick={() => go(j.target)}
+                      className={`mt-2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                        isNext ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'text-indigo-600 hover:bg-indigo-50'
+                      }`}
                     >
-                      <span>{step.cta}</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      {j.cta} <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <button
-              key={card.label}
-              type="button"
-              onClick={() => onNavigate(card.target)}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-indigo-300"
-            >
-              <div className="flex items-center justify-between">
-                <span className={`rounded-lg p-2 ${card.tone}`}>
-                  <Icon className="h-4 w-4" />
-                </span>
-                <ArrowRight className="h-4 w-4 text-slate-300" />
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-bold text-slate-900">{card.value}</div>
-                <div className="mt-0.5 text-xs text-slate-500">{card.label}</div>
-              </div>
+      {/* Today */}
+      <section>
+        <h2 className="mb-2 text-sm font-semibold text-slate-900">{L('Today', '今天')}</h2>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {today.map((c) => {
+            const Icon = c.icon;
+            return (
+              <button
+                key={c.target}
+                type="button"
+                onClick={() => onNavigate(c.target)}
+                className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-indigo-200 hover:shadow"
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`rounded-lg p-1.5 ${c.tone}`}>
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="text-2xl font-bold text-slate-900">{c.count}</span>
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-slate-800">{c.label}</div>
+                <div className="truncate text-[11px] text-slate-400">{c.hint}</div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Pipeline */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">{L('Applications in progress', '進行中的申請')}</h2>
+            <button type="button" onClick={() => onNavigate('applications')} className="text-xs font-medium text-indigo-600 hover:underline">
+              {L('Open tracker', '打開追蹤表')}
             </button>
-          );
-        })}
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">{t.overview.recentActions}</h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('actions')}
-            className="text-xs font-medium text-indigo-600 hover:underline"
-          >
-            {t.modules.actions} →
-          </button>
-        </div>
-        {pendingActions.length === 0 ? (
-          <EmptyState />
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {pendingActions.map((act) => (
-              <div key={act.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                <div className="min-w-0">
-                  <div className="truncate font-medium text-slate-800">{act.title}</div>
-                  <div className="text-xs text-slate-500">
-                    {act.id} · {act.actionType}
-                    {act.linkedRecordId ? ` · ${act.linkedRecordId}` : ''}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right text-xs text-slate-600">
-                  {formatDateBySetting(act.dueDate, data.settings.dateFormat)}
+          </div>
+          <div className="grid grid-cols-4 gap-1.5 text-center">
+            {pipeline.map((p, i) => (
+              <div key={p.st} className="rounded-lg bg-slate-50 px-1 py-2.5">
+                <div className={`text-lg font-bold ${p.n ? 'text-slate-900' : 'text-slate-300'}`}>{p.n}</div>
+                <div className="truncate text-[11px] text-slate-500">
+                  {i > 0 && <span className="mr-0.5 text-slate-300">›</span>}
+                  {p.st}
                 </div>
               </div>
             ))}
           </div>
-        )}
+          {googleConnection.spreadsheetUrl && (
+            <a
+              href={googleConnection.spreadsheetUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-indigo-600"
+            >
+              <FileText className="h-3.5 w-3.5" /> {L('Open my Google Sheet', '打開我的 Google Sheet')}
+            </a>
+          )}
+        </section>
+
+        {/* Next actions */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">{L('Coming up', '即將要做')}</h2>
+            <button type="button" onClick={() => onNavigate('actions')} className="text-xs font-medium text-indigo-600 hover:underline">
+              {L('All follow-ups', '所有跟進')}
+            </button>
+          </div>
+          {pendingActions.length === 0 ? (
+            <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+              {L('Nothing planned. When you apply, add a follow-up date in the tracker.', '暫時沒有計劃。申請後可在追蹤表加入跟進日期。')}
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {pendingActions.map((act) => {
+                const overdue = act.dueDate < new Date().toISOString().slice(0, 10);
+                return (
+                  <li key={act.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                    <span className="truncate font-medium text-slate-800">{act.title}</span>
+                    <span className={`shrink-0 ${overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
+                      {formatDateBySetting(act.dueDate, data.settings.dateFormat)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </div>
 
-      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-100/70 p-4 text-xs text-slate-600">
-        <div>
-          <div className="font-semibold text-slate-800">
-            {isZh ? '審計與同步紀錄 (Zero-Custody)' : 'Audit & Sync Log (Zero-Custody)'}
-          </div>
-          <p className="mt-0.5">
-            {isZh
-              ? `目前共記錄 ${data.auditLogs.length} 筆操作事件。`
-              : `${data.auditLogs.length} workspace audit events recorded.`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('sync-audit')}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <History className="h-3.5 w-3.5" />
-          <span>{t.modules['sync-audit']}</span>
-        </button>
-      </div>
+      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-400">
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        {L(
+          'Your data stays in this browser and in your own Google Drive. Career OS never receives it.',
+          '你的資料只存在此瀏覽器及你自己的 Google Drive，Career OS 不會收到。'
+        )}
+      </p>
     </div>
   );
 };

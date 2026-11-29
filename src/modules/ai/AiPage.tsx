@@ -45,9 +45,10 @@ export const AiPage: React.FC = () => {
         sources,
         spreadsheetId: googleConnection.spreadsheetId,
         atsKeywords: activeAtsKeywords.filter((k) => k.selected).map((k) => k.term),
-        assistant
+        assistant,
+        statuses: data.settings.applicationStatuses
       }),
-    [data.careerProfile, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant]
+    [data.careerProfile, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings.applicationStatuses]
   );
   const tip = SCHEDULE_TIPS[assistant] ?? SCHEDULE_TIPS.other;
   const chatUrl = MANUAL_ASSISTANT_URLS[assistant as keyof typeof MANUAL_ASSISTANT_URLS];
@@ -115,7 +116,18 @@ export const AiPage: React.FC = () => {
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <CopyButton text={prompt} label={isZh ? '複製巡檢 Prompt' : 'Copy patrol prompt'} copiedLabel={isZh ? '已複製' : 'Copied'} />
+          <CopyButton
+            text={prompt}
+            label={isZh ? '複製巡檢 Prompt' : 'Copy patrol prompt'}
+            copiedLabel={isZh ? '已複製' : 'Copied'}
+            onCopied={() => {
+              try {
+                localStorage.setItem('career_os_v5_patrol_copied', new Date().toISOString());
+              } catch {
+                /* ignore */
+              }
+            }}
+          />
           {chatUrl && (
             <a
               href={chatUrl}

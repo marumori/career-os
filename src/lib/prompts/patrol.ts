@@ -1,4 +1,5 @@
 import { CareerProfile } from '../../types';
+import { SHEET_HEADERS, SHEET_TABS, UPDATE_SOURCES } from '../google/sheetsSync';
 
 /**
  * Daily job-search patrol prompt template, for the user's own AI agent
@@ -46,11 +47,13 @@ export interface PatrolPromptInput {
   spreadsheetId: string | null;
   atsKeywords: string[];
   assistant: string;
+  statuses?: string[];
 }
 
 const or = (v: string | undefined, fallback: string) => (v && v.trim() ? v.trim() : fallback);
 
-export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant }: PatrolPromptInput): string {
+export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant, statuses: statusList }: PatrolPromptInput): string {
+  const statuses = (statusList?.length ? statusList : ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn']).join(' / ');
   const g = profile.patrolGates;
   const location = or(profile.preferredLocation, 'Hong Kong');
   const sheet = spreadsheetId ?? '<連接 Google 後自動填入 / filled in after you connect Google>';
@@ -82,18 +85,21 @@ export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords
 - 方向：${or(profile.targetRoles, '<目標職位 / target roles>')}${profile.headline ? `；個人定位：${profile.headline}` : ''}。
 - 候選人 ATS keywords：${atsKeywords.length ? atsKeywords.join('、') : '<先在 Career OS 上傳 CV 以產生 / upload a CV in Career OS first>'}。
 - Salary gate：${g.minSalaryHkd ? `月薪 ≥ ${g.minSalaryHkd}` : '未設定'}${g.minAnnualLeaveDays ? `；年假 ≥ ${g.minAnnualLeaveDays} 日` : ''}。薪酬或年假未公開，標示未知，不自行推算或當已符合門檻；可列作待判斷而非合格推薦。
-- 排除職稱：${or(g.excludedTitles, '—')}。排除公司：${or(g.excludedCompanies, '—')}。排除條件：${or(g.excludedConditions, '—')}。逐職位判斷，不要一概排除整類公司。已在 Tracker、To Apply 或 Rejected 的同/近同職位去重。
-- ATS Fit：基於 CV/profile 與 JD 的實際詞彙逐項比對（職責、工具/控制框架、監管、跨部門、年資/職級、地區/語言、薪酬/年假）。計算 0–100 fit score，明確區分已具備、可轉移、缺口；不為迎合 ATS 捏造技能/經歷。高匹配（≥75/100）優先列 To Apply。每個候選列出 JD 原文 ATS keywords、CV 已有對應詞、需補強/缺失詞、Fit rationale、監管/同業基準標籤及來源連結。
+- 排除職稱：${or(g.excludedTitles, '—')}。排除公司：${or(g.excludedCompanies, '—')}。排除條件：${or(g.excludedConditions, '—')}。逐職位判斷，不要一概排除整類公司。已在 Tracker 或 To Apply 的同/近同職位去重。
+- ATS Fit：基於 CV/profile 與 JD 的實際詞彙逐項比對（職責、工具/控制框架、監管、跨部門、年資/職級、地區/語言、薪酬/年假）。計算 0–100 fit score，明確區分已具備、可轉移、缺口；不為迎合 ATS 捏造技能/經歷。高匹配（≥75/100）優先列入 To Apply。每個候選列出 JD 原文 ATS keywords、CV 已有對應詞、需補強/缺失詞、Fit rationale、監管/同業基準標籤及來源連結。
 
-【Tracker 寫入】
-Career OS Sheet 分頁：Opportunities、Applications、Actions、Interviews、Contacts、Patrol Log（由 Career OS 建立；先讀表頭，不假設欄位/列號）。
-- 新職位追加到 Opportunities 末列：id 用 "OPP-AI-yyyymmdd-序號"，status=Evaluating（≥75 用 Interested），填 company、jobTitle、jobSource、canonicalUrl、location、salaryRange、notes（Fit 分數、ATS keywords、缺口、來源標籤）、createdAt/updatedAt（ISO 時間）。
-- 申請狀態變更更新 Applications 對應列的 status、lastActivityAt、updatedAt，並在 notes 註明來源。3 日內 Interview 在 Actions 新增準備事項。
-- 只有有變動才更新；日期 yyyy-mm-dd。來源及判斷標籤使用 [已驗證：郵件/訊息/Portal]、[公開推論]、[待確認假設]。
+【Google Sheet 寫入】
+Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭，按表頭名稱寫入，不假設欄位/列號；不要改動 Dashboard 及隱藏的 _CareerOS 分頁；Tracker 的 Days Since Update 是公式欄，留空不寫）：
+- ${SHEET_TABS.toApply}（${SHEET_HEADERS.toApply.join(' | ')}）：新推薦職位在末列追加。ID 留空（Career OS 會自動編號）；Priority 用 High（Fit ≥75）/Medium（55–74）/Low；Fit 填 0–100 數字；Gap / Note 寫缺口 keywords、薪酬/年假是否未知及來源標籤；Decision 留空。已存在同公司+同職位的列不要重複加入。
+- ${SHEET_TABS.updates}（${SHEET_HEADERS.updates.join(' | ')}）：每個新發現的求職動態（郵件、訊息、平台狀態）追加一列。ID 留空；Received 用 yyyy-mm-dd；Source 用 ${UPDATE_SOURCES.join(' / ')}；Company、Role 照原文；Suggested Status 只可用：${statuses}；Matched ID 填 Tracker 內對應申請的 ID（不確定就留空）；Review 填 New；Excerpt 只寫與求職相關的 1–3 句摘要，不貼個人資料。同一封郵件不要重複加入。
+- ${SHEET_TABS.tracker}（${SHEET_HEADERS.tracker.join(' | ')}）：只在有明確證據時更新現有列的 Status、Next Step、Next Step Date、Last Update（yyyy-mm-dd）及 Notes（註明來源）；新申請（例如郵件確認已申請但 Tracker 沒有）可追加一列，ID 留空。3 日內有面試時把 Next Step 設為面試準備並填日期。
+- ${SHEET_TABS.interviews}（${SHEET_HEADERS.interviews.join(' | ')}）：新面試邀請追加一列，Application ID 填 Tracker ID，Date 用 yyyy-mm-dd HH:mm。
+- ${SHEET_TABS.history}（${SHEET_HEADERS.history.join(' | ')}）：每次 Status 改動追加一列，Source 寫 AI Patrol + 證據來源。
+- 只有有變動才寫；日期一律 yyyy-mm-dd 純文字。來源及判斷標籤使用 [已驗證：郵件/訊息/Portal]、[公開推論]、[待確認假設]。
 - 不得在無相應 Sheets/browser 寫入工具、權限或環境時宣稱更新成功；可先整理候選及建議更新，並在報告標明未寫入。
 
 【巡檢紀錄】
-最後一步，在 Patrol Log 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。只 append 不修改舊列。
+最後一步，在 ${SHEET_TABS.patrol} 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。只 append 不修改舊列。
 
 【報告】
 - High-level summary：新增職位數、優先推薦數、更新列數、巡檢完整度、阻礙。
