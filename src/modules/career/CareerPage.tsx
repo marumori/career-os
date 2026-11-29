@@ -30,7 +30,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     isSyncing,
     syncNotice,
     clearSyncNotice,
-    uploadCvToDrive,
+    addCvFromFile,
     linkDriveCv,
     importDriveCvFile,
     listDriveCvs,
@@ -84,11 +84,11 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     e.preventDefault();
     if (!selectedFile) return;
     setAtsWarning(null);
-    await uploadCvToDrive(
-      selectedFile,
-      uploadLabel || selectedFile.name.replace(/\.[^.]+$/, ''),
-      uploadFocus
-    );
+    const res = await addCvFromFile(selectedFile, {
+      label: uploadLabel || selectedFile.name.replace(/\.[^.]+$/, ''),
+      targetFocus: uploadFocus
+    });
+    if (res.warning) setAtsWarning(res.warning);
     setSelectedFile(null);
     setUploadLabel('');
     setUploadFocus('');
@@ -211,7 +211,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {primaryCv?.driveFileId && googleConnection.connected && (
+            {primaryCv && (primaryCv.markdown || (primaryCv.driveFileId && googleConnection.connected)) && (
               <button
                 type="button"
                 disabled={rescanningCvId === primaryCv.id}
@@ -302,12 +302,12 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                {isZh ? '上傳新 CV 至 Google Drive' : 'Upload New CV to Google Drive'}
+                {isZh ? '上傳新 CV（PDF / DOCX / MD）' : 'Upload a New CV (PDF / DOCX / MD)'}
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '上傳 PDF / DOCX 後自動存到你的 Drive 並完成 ATS 20 詞分析。'
-                  : 'Uploads PDF / DOCX to your Google Drive and automatically extracts 20 ATS keywords.'}
+                  ? '在你的瀏覽器內轉成 Markdown（.md）保存，已連接 Google 時同時存到你的 Drive，並自動完成 ATS 20 詞分析。原檔不會上傳到本站。'
+                  : 'Converted to Markdown (.md) in your browser, saved on this device (and your Drive if connected), then scanned for the Top 20 ATS keywords. The file never goes to this site\'s server.'}
               </p>
             </div>
           </div>
@@ -316,8 +316,8 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-              disabled={!googleConnection.connected || isSyncing}
+              accept=".pdf,.docx,.md,.markdown,.txt"
+              disabled={isSyncing}
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null;
                 setSelectedFile(f);
@@ -330,7 +330,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                 type="text"
                 value={uploadLabel}
                 onChange={(e) => setUploadLabel(e.target.value)}
-                disabled={!googleConnection.connected || isSyncing}
+                disabled={isSyncing}
                 placeholder={isZh ? '版本名稱（例：Tech Risk v2）' : 'Version label (e.g. Tech Risk v2)'}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
               />
@@ -338,18 +338,18 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                 type="text"
                 value={uploadFocus}
                 onChange={(e) => setUploadFocus(e.target.value)}
-                disabled={!googleConnection.connected || isSyncing}
+                disabled={isSyncing}
                 placeholder={isZh ? '適用方向（選填，例：銀行 2LoD）' : 'Target focus (optional)'}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
               />
             </div>
             <button
               type="submit"
-              disabled={!googleConnection.connected || !selectedFile || isSyncing}
+              disabled={!selectedFile || isSyncing}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
             >
               {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              <span>{isZh ? '上傳至 Drive 並自動識別 ATS' : 'Upload to Drive & Extract ATS'}</span>
+              <span>{isZh ? '轉成 .md 保存並識別 ATS' : 'Save as .md & Extract ATS'}</span>
             </button>
           </div>
         </form>
@@ -535,7 +535,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
-                      {cv.driveFileId && googleConnection.connected && (
+                      {(cv.markdown || (cv.driveFileId && googleConnection.connected)) && (
                         <button
                           type="button"
                           disabled={rescanningCvId === cv.id}

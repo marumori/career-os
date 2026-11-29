@@ -162,7 +162,7 @@ export async function uploadCvFileToDrive(file: File): Promise<DriveFileSummary>
 export async function listDriveCvFiles(): Promise<DriveFileSummary[]> {
   const token = await getValidAccessToken();
   const q = encodeURIComponent(
-    "trashed=false and (mimeType='application/pdf' or mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document' or mimeType='application/msword' or mimeType='application/vnd.google-apps.document')"
+    "trashed=false and (mimeType='text/markdown' or mimeType='text/plain' or mimeType='application/pdf' or mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document' or mimeType='application/msword' or mimeType='application/vnd.google-apps.document')"
   );
   const res = await fetch(
     `${DRIVE_FILES_API}?q=${q}&orderBy=modifiedTime desc&pageSize=25&fields=files(id,name,mimeType,webViewLink,modifiedTime)`,

@@ -14,7 +14,6 @@ import {
   Table2
 } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
-import { getOAuthRedirectUri } from '../../lib/google/oauth';
 
 export const IntegrationsPage: React.FC = () => {
   const {
@@ -28,6 +27,7 @@ export const IntegrationsPage: React.FC = () => {
     disconnectGoogle,
     createGoogleSheet,
     bindGoogleSheet,
+    pickGoogleSheet,
     pushToGoogleSheets,
     pullFromGoogleSheets,
     createDriveFolder,
@@ -39,7 +39,7 @@ export const IntegrationsPage: React.FC = () => {
   const [newSheetTitle, setNewSheetTitle] = useState('Career OS Workspace');
   const [newFolderName, setNewFolderName] = useState('Career OS Backups');
 
-  const redirectUri = getOAuthRedirectUri();
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const handleBindSheet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,13 +57,13 @@ export const IntegrationsPage: React.FC = () => {
           </h1>
           <p className="text-sm text-slate-500">
             {isZh
-              ? 'Phase 2 — 透過 Zero-Custody OAuth PKCE 連接個人 Google Sheets 與 Google Drive。'
-              : 'Phase 2 — Connect your personal Google Sheets and Google Drive via Zero-Custody OAuth PKCE.'}
+              ? '在瀏覽器內直接以 Google 登入，連接你自己的 Google Sheets 與 Google Drive。Token 及資料不經過本站伺服器。'
+              : 'Sign in with Google directly in your browser and connect your own Google Sheets and Drive. Tokens and data never pass through this site\'s server.'}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
           <ShieldCheck className="h-3.5 w-3.5" />
-          Zero-Custody PKCE
+          Zero-Custody
         </span>
       </div>
 
@@ -92,12 +92,12 @@ export const IntegrationsPage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                {isZh ? '1. Google 帳戶授權 (OAuth 2.0 + PKCE)' : '1. Google Account (OAuth 2.0 + PKCE)'}
+                {isZh ? '1. Google 帳戶授權（只限瀏覽器）' : '1. Google Account (browser-only sign-in)'}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 {isZh
-                  ? '存取權杖僅存於你的瀏覽器本機，Cloudflare Worker 不會儲存任何個人資料或 Token。'
-                  : 'Access tokens stay only in your browser. Cloudflare Workers never stores your data or tokens.'}
+                  ? 'Google 直接把存取權杖發到你的瀏覽器分頁（約 1 小時有效，關閉分頁即清除），本站伺服器從不接觸。只要求 drive.file 權限：只能存取 Career OS 建立或你親自選擇的檔案。'
+                  : 'Google issues the access token straight to this browser tab (valid ~1 hour, cleared when you close the tab); this site\'s server never sees it. Only the drive.file scope is requested: Career OS can only touch files it created or that you pick.'}
               </p>
               {googleConnection.connected && (
                 <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
@@ -124,6 +124,17 @@ export const IntegrationsPage: React.FC = () => {
                 <span>{isZh ? '連接 Google 帳戶' : 'Connect Google Account'}</span>
               </button>
             ) : (
+              <>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={connectGoogle}
+                className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3.5 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-50"
+                title={isZh ? 'Google 每次只批出約 1 小時的瀏覽器權杖' : 'Google issues browser tokens for about 1 hour at a time'}
+              >
+                <Plug className="h-3.5 w-3.5" />
+                <span>{isZh ? '重新登入 Google' : 'Refresh Google sign-in'}</span>
+              </button>
               <button
                 type="button"
                 disabled={isSyncing}
@@ -133,6 +144,7 @@ export const IntegrationsPage: React.FC = () => {
                 <LogOut className="h-3.5 w-3.5" />
                 <span>{isZh ? '中斷連接' : 'Disconnect'}</span>
               </button>
+              </>
             )}
           </div>
         </div>
@@ -141,16 +153,16 @@ export const IntegrationsPage: React.FC = () => {
           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
             <div className="font-semibold">
               {isZh
-                ? '尚未於 Cloudflare 設定 Google OAuth Secrets'
-                : 'Google OAuth Secrets Not Configured Yet on Cloudflare'}
+                ? '本站尚未設定 Google 登入'
+                : 'Google sign-in is not configured on this site yet'}
             </div>
             <p className="mt-1 leading-relaxed">
               {isZh
-                ? '請在 Cloudflare Worker 的 Settings → Variables and Secrets 新增 GOOGLE_CLIENT_ID 與 GOOGLE_CLIENT_SECRET，並於 Google Cloud Console 將下方網址加入 Authorized redirect URIs：'
-                : 'Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare Worker Settings -> Variables and Secrets, and add this URL to Authorized redirect URIs in Google Cloud Console:'}
+                ? '營運者需在 Cloudflare Worker 的 Variables 新增 GOOGLE_CLIENT_ID（公開 Client ID，不需要 Secret），並於 Google Cloud Console 將下方網址加入 Authorized JavaScript origins：'
+                : 'The operator needs to add GOOGLE_CLIENT_ID (the public client ID, no secret needed) as a Cloudflare Worker variable, and add this origin under Authorized JavaScript origins in Google Cloud Console:'}
             </p>
             <code className="mt-2 block break-all rounded bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">
-              {redirectUri}
+              {origin}
             </code>
           </div>
         )}
@@ -235,6 +247,21 @@ export const IntegrationsPage: React.FC = () => {
                 <Link2 className="h-3.5 w-3.5" />
                 <span>{isZh ? '連結' : 'Bind'}</span>
               </button>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!googleConnection.connected || isSyncing}
+                onClick={pickGoogleSheet}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+              >
+                {isZh ? '從 Google Drive 選擇現有 Sheet' : 'Pick an existing Sheet from Drive'}
+              </button>
+              <span className="text-[11px] text-slate-500">
+                {isZh
+                  ? '基於 drive.file 權限，現有 Sheet 需經 Google 選擇器授權一次。'
+                  : 'With drive.file, an existing Sheet must be picked once via Google\'s picker to grant access.'}
+              </span>
             </div>
           </form>
         </div>
