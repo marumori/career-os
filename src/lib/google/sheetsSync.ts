@@ -30,7 +30,7 @@ import {
   WorkspaceData,
   WorkspaceSettings
 } from '../../types';
-import { generateRecordId } from '../ids/idGenerator';
+import { generateRecordId, stableRecordId } from '../ids/idGenerator';
 import { getValidAccessToken, saveGoogleConnection } from './oauth';
 import { pullWorkspaceFromSheets as readLegacyWorkspace } from './sheetsLegacy';
 export { appendPatrolLogToSheets } from './sheetsLegacy';
@@ -459,6 +459,26 @@ function parseSnapshot(rows: Row[] | undefined): Snapshot | null {
   return snap as Snapshot;
 }
 
+// ------------------------------------------------- change detection
+
+/** Tabs that people or their AI patrol edit by hand. */
+const EDITABLE_TABS = [SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews] as const;
+
+/** Thrown when the sheet changed between Career OS reading it and writing it back. Sync again. */
+export class SheetChangedError extends Error {
+  constructor() {
+    super('The Google Sheet changed while Career OS was syncing. Syncing again.');
+    this.name = 'SheetChangedError';
+  }
+}
+
+function fingerprint(values: (Row[] | undefined)[]): string {
+  const json = JSON.stringify(values.map((v) => (v ?? []).map((r) => r.map((c) => s(c)))));
+  let h = 5381;
+  for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
+  return `${json.length}:${h >>> 0}`;
+}
+
 // ----------------------------------------------------------- read changes
 
 export interface SheetChanges {
@@ -478,6 +498,8 @@ export interface SheetChanges {
   newUpdates: EvidenceInboxItem[];
   history: Row[];
   syncedAt: string;
+  /** What the hand-editable tabs looked like when read, so a write can detect edits made meanwhile. */
+  fingerprint: string;
 }
 
 function rowsToRecords(values: Row[] | undefined): Record<string, string>[] {
@@ -574,12 +596,12 @@ export async function readSheetChanges(
   const H = SHEET_HEADERS.tracker;
   for (const r of rowsToRecords(trackerV)) {
     const row = H.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('APP', ['tracker', r['Company'], r['Job Title'], r['Applied Date']]);
     let app = id ? apps.get(id) : undefined;
     const prevRow = id ? last.tracker?.[id] : undefined;
     if (!app) {
       if (!r['Company'] && !r['Job Title']) continue;
-      const newId = id && /^APP-/.test(id) ? id : generateRecordId('APP');
+      const newId = id && /^APP-/.test(id) ? id : stableRecordId('APP', ['tracker', r['Company'], r['Job Title'], r['Applied Date']]);
       app = {
         id: newId,
         company: r['Company'],
@@ -663,14 +685,14 @@ export async function readSheetChanges(
   const TA = SHEET_HEADERS.toApply;
   for (const r of rowsToRecords(toApplyV)) {
     const row = TA.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('OPP', ['toApply', r['Company'], r['Job Title'], r['Job Link']]);
     let opp = id ? opps.get(id) : undefined;
     const prevRow = id ? last.toApply?.[id] : undefined;
     const decision = norm(r['Decision']);
     if (!opp) {
       if (!r['Company'] && !r['Job Title']) continue;
       opp = {
-        id: id && /^OPP-/.test(id) ? id : generateRecordId('OPP'),
+        id: id && /^OPP-/.test(id) ? id : stableRecordId('OPP', ['toApply', r['Company'], r['Job Title'], r['Job Link']]),
         company: r['Company'],
         jobTitle: r['Job Title'],
         opportunityType: 'Permanent',
@@ -738,7 +760,7 @@ export async function readSheetChanges(
   const appList = () => Array.from(apps.values());
   for (const r of rowsToRecords(updatesV)) {
     const row = UH.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('EVI', ['updates', r['Received'], r['Source'], r['From'], r['Subject'], r['Company'], r['Excerpt']]);
     const existing = id ? upds.get(id) : undefined;
     const prevRow = id ? last.updates?.[id] : undefined;
     const review = norm(r['Review']);
@@ -746,7 +768,7 @@ export async function readSheetChanges(
       if (!r['Subject'] && !r['Excerpt'] && !r['Company']) continue;
       const matched = (r['Matched ID'] && apps.get(r['Matched ID'])) || matchApplication(r['Company'], r['Role'], appList());
       const item: EvidenceInboxItem = {
-        id: id && /^EVI-/.test(id) ? id : generateRecordId('EVI'),
+        id: id && /^EVI-/.test(id) ? id : stableRecordId('EVI', ['updates', r['Received'], r['Source'], r['From'], r['Subject'], r['Company'], r['Excerpt']]),
         sourceChannel: (UPDATE_SOURCES.includes(r['Source']) ? r['Source'] : 'AI Patrol') as EvidenceInboxItem['sourceChannel'],
         sender: r['From'] || r['Source'] || 'AI Patrol',
         subjectOrTitle: r['Subject'] || `${r['Company']} update`,
@@ -776,14 +798,14 @@ export async function readSheetChanges(
   const IH = SHEET_HEADERS.interviews;
   for (const r of rowsToRecords(interviewsV)) {
     const row = IH.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('INT', ['interviews', r['Company'], r['Round'], r['Date']]);
     const existing = id ? ints.get(id) : undefined;
     const prevRow = id ? last.interviews?.[id] : undefined;
     if (!existing) {
       if (!r['Company']) continue;
       const app = (r['Application ID'] && apps.get(r['Application ID'])) || matchApplication(r['Company'], r['Job Title'], appList());
       const rec: InterviewRecord = {
-        id: id && /^INT-/.test(id) ? id : generateRecordId('INT'),
+        id: id && /^INT-/.test(id) ? id : stableRecordId('INT', ['interviews', r['Company'], r['Round'], r['Date']]),
         linkedApplicationId: app?.id,
         company: r['Company'],
         jobTitle: r['Job Title'] || s(app?.jobTitle),
@@ -830,7 +852,8 @@ export async function readSheetChanges(
     sheetEdits,
     newUpdates,
     history: [...rowsToRecords(historyV).map((r) => SHEET_HEADERS.history.map((h) => r[h] ?? '')), ...historyAdds],
-    syncedAt: now
+    syncedAt: now,
+    fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV])
   };
 }
 
@@ -839,7 +862,9 @@ export async function readSheetChanges(
 export async function writeWorkspaceToSheets(
   spreadsheetId: string,
   data: WorkspaceData,
-  existingHistory: Row[] = []
+  existingHistory: Row[] = [],
+  /** From readSheetChanges: abort if the hand-editable tabs changed since then. */
+  expectedFingerprint?: string
 ): Promise<SyncResult> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
   const live = <T extends { deletedAt?: string | null }>(xs: T[] | undefined) => (xs ?? []).filter((x) => !x.deletedAt);
@@ -889,12 +914,41 @@ export async function writeWorkspaceToSheets(
   };
 
   const T = SHEET_TABS;
-  await sheetsFetch(`${SHEETS_API}/${spreadsheetId}/values:batchClear`, {
-    method: 'POST',
-    body: JSON.stringify({
-      ranges: [T.dashboard, T.tracker, T.toApply, T.updates, T.interviews, T.history, T.system].map((t) => `${q(t)}!A:Z`)
-    })
+
+  // Read the current size of every tab we rewrite. The editable tabs are read in
+  // full: if someone (or the AI patrol) changed them since readSheetChanges, stop
+  // and let the caller sync again instead of overwriting their rows.
+  const sizeTabs = [...EDITABLE_TABS, T.history, T.system] as string[];
+  const current = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
+    `${SHEETS_API}/${spreadsheetId}/values:batchGet?${sizeTabs
+      .map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`)
+      .join('&')}&valueRenderOption=FORMATTED_VALUE`
+  );
+  const currentValues = (current.valueRanges ?? []).map((r) => r.values ?? []);
+  if (expectedFingerprint && fingerprint(currentValues.slice(0, EDITABLE_TABS.length)) !== expectedFingerprint) {
+    throw new SheetChangedError();
+  }
+  const prevSize = new Map<string, { rows: number; cols: number }>();
+  sizeTabs.forEach((t, i) => {
+    const v = currentValues[i];
+    prevSize.set(t, { rows: v.length, cols: v.reduce((m, r) => Math.max(m, r.length), 0) });
   });
+
+  /**
+   * Overwrite a tab in place: new rows first, then blank rows and cells over
+   * anything left from the previous write. Nothing is cleared first, so a failed
+   * write leaves the last good copy in the sheet.
+   */
+  const padded = (tab: string, rows: Row[], startCol = 0, endCol?: number): Row[] => {
+    const prev = prevSize.get(tab) ?? { rows: 0, cols: 0 };
+    const width = Math.max(
+      rows.reduce((m, r) => Math.max(m, r.length), 0),
+      endCol !== undefined ? endCol - startCol : prev.cols - startCol
+    );
+    const out = rows.map((r) => [...r, ...Array(Math.max(0, width - r.length)).fill('')]);
+    while (out.length < prev.rows) out.push(Array(width).fill(''));
+    return out;
+  };
 
   // Tracker column I ("Days Since Update") is one array formula, so data goes in two blocks around it.
   const trackerLeft = [SHEET_HEADERS.tracker.slice(0, 8), ...trackerRows.map((r) => r.slice(0, 8))];
@@ -905,14 +959,14 @@ export async function writeWorkspaceToSheets(
     body: JSON.stringify({
       valueInputOption: 'RAW',
       data: [
-        { range: `${q(T.tracker)}!A1`, values: trackerLeft },
-        { range: `${q(T.tracker)}!J1`, values: trackerRight },
-        { range: `${q(T.toApply)}!A1`, values: [SHEET_HEADERS.toApply, ...toApplyRows] },
-        { range: `${q(T.updates)}!A1`, values: [SHEET_HEADERS.updates, ...updateRows] },
-        { range: `${q(T.interviews)}!A1`, values: [SHEET_HEADERS.interviews, ...interviewRows] },
-        { range: `${q(T.history)}!A1`, values: [SHEET_HEADERS.history, ...historyRows] },
+        { range: `${q(T.tracker)}!A1`, values: padded(T.tracker, trackerLeft, 0, 8) },
+        { range: `${q(T.tracker)}!J1`, values: padded(T.tracker, trackerRight, 9, SHEET_HEADERS.tracker.length) },
+        { range: `${q(T.toApply)}!A1`, values: padded(T.toApply, [SHEET_HEADERS.toApply, ...toApplyRows]) },
+        { range: `${q(T.updates)}!A1`, values: padded(T.updates, [SHEET_HEADERS.updates, ...updateRows]) },
+        { range: `${q(T.interviews)}!A1`, values: padded(T.interviews, [SHEET_HEADERS.interviews, ...interviewRows]) },
+        { range: `${q(T.history)}!A1`, values: padded(T.history, [SHEET_HEADERS.history, ...historyRows]) },
         { range: `${q(T.patrol)}!A1`, values: [SHEET_HEADERS.patrol] },
-        { range: `${q(T.system)}!A1`, values: snapshotRows(snap) }
+        { range: `${q(T.system)}!A1`, values: padded(T.system, snapshotRows(snap)) }
       ]
     })
   });

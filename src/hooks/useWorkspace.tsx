@@ -40,10 +40,8 @@ import {
   appendPatrolLogToSheets,
   bindExistingSpreadsheet,
   findOrCreateCareerSpreadsheet,
-  readSheetChanges,
-  writeWorkspaceToSheets
 } from '../lib/google/sheetsSync';
-import { readAutoApplyUpdates } from '../lib/updates/updates';
+import { syncWithSheet } from '../lib/google/sync';
 import {
   createCareerDriveFolder,
   downloadDriveFileForAts,
@@ -142,34 +140,6 @@ function syncSummary(r: { sheetEdits: number; newUpdates: number; autoApplied: n
     return `已與 Google Sheet 同步：${r.applications} 個申請${r.sheetEdits ? `，讀入 Sheet 內 ${r.sheetEdits} 項改動` : ''}${r.newUpdates ? `，${r.newUpdates} 則新求職動態` : ''}${r.autoApplied ? `（${r.autoApplied} 則已自動更新狀態）` : ''}。`;
   }
   return `Synced with Google Sheet: ${r.applications} applications${r.sheetEdits ? `, ${r.sheetEdits} changes read from the sheet` : ''}${r.newUpdates ? `, ${r.newUpdates} new updates` : ''}${r.autoApplied ? ` (${r.autoApplied} statuses updated automatically)` : ''}.`;
-}
-
-async function syncWithSheet(spreadsheetId: string): Promise<{ sheetEdits: number; newUpdates: number; autoApplied: number; applications: number }> {
-  const local = localWorkspace.loadAll('init');
-  const changes = await readSheetChanges(spreadsheetId, local, (snap) => {
-    const renamed = localWorkspace.resolveIdClashes(snap);
-    return Object.keys(renamed).length ? localWorkspace.loadAll('init') : undefined;
-  });
-  localWorkspace.mergeFromRemote(changes);
-  let autoApplied = 0;
-  if (readAutoApplyUpdates()) {
-    const apps = localWorkspace.loadAll('init').applications;
-    for (const u of changes.newUpdates) {
-      const app = apps.find((a) => a.id === u.matchedApplicationId && !a.deletedAt);
-      if (!app || !u.suggestedStatus || u.suggestedStatus === app.status) continue;
-      localWorkspace.updateApplication(app.id, { status: u.suggestedStatus });
-      localWorkspace.updateEvidenceInboxItem(u.id, {
-        status: 'Confirmed',
-        autoApplied: true,
-        previousStatus: app.status,
-        confirmedAt: new Date().toISOString()
-      });
-      autoApplied++;
-    }
-  }
-  const merged = localWorkspace.loadAll('init');
-  const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history);
-  return { sheetEdits: changes.sheetEdits, newUpdates: changes.newUpdates.length, autoApplied, applications: res.applicationsCount };
 }
 
 const EMPTY_WORKSPACE: WorkspaceData = {

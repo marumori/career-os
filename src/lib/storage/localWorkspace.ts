@@ -755,7 +755,7 @@ export const localWorkspace = {
       }
       for (const item of remoteItems) {
         const existing = map.get(item.id);
-        if (!existing || item.updatedAt >= existing.updatedAt) {
+        if (!existing || item.updatedAt > existing.updatedAt) {
           map.set(item.id, item);
         }
       }

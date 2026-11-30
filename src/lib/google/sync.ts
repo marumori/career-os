@@ -1,0 +1,58 @@
+import { localWorkspace } from '../storage/localWorkspace';
+import { readAutoApplyUpdates } from '../updates/updates';
+import { readSheetChanges, SheetChangedError, writeWorkspaceToSheets } from './sheetsSync';
+
+export type SyncSummary = {
+  sheetEdits: number;
+  newUpdates: number;
+  autoApplied: number;
+  applications: number;
+};
+
+/**
+ * Two-way sync with the user's Career OS Sheet: read what changed in the sheet
+ * (by the user or their AI patrol), merge it locally, optionally auto-apply
+ * matched updates, then write the merged result back in place.
+ */
+async function syncOnce(spreadsheetId: string): Promise<SyncSummary> {
+  const local = localWorkspace.loadAll('init');
+  const changes = await readSheetChanges(spreadsheetId, local, (snap) => {
+    const renamed = localWorkspace.resolveIdClashes(snap);
+    return Object.keys(renamed).length ? localWorkspace.loadAll('init') : undefined;
+  });
+  localWorkspace.mergeFromRemote(changes);
+  let autoApplied = 0;
+  if (readAutoApplyUpdates()) {
+    const apps = localWorkspace.loadAll('init').applications;
+    for (const u of changes.newUpdates) {
+      const app = apps.find((a) => a.id === u.matchedApplicationId && !a.deletedAt);
+      if (!app || !u.suggestedStatus || u.suggestedStatus === app.status) continue;
+      localWorkspace.updateApplication(app.id, { status: u.suggestedStatus });
+      localWorkspace.updateEvidenceInboxItem(u.id, {
+        status: 'Confirmed',
+        autoApplied: true,
+        previousStatus: app.status,
+        confirmedAt: new Date().toISOString()
+      });
+      autoApplied++;
+    }
+  }
+  const merged = localWorkspace.loadAll('init');
+  const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history, changes.fingerprint);
+  return { sheetEdits: changes.sheetEdits, newUpdates: changes.newUpdates.length, autoApplied, applications: res.applicationsCount };
+}
+
+/**
+ * If the sheet changes while we sync (the AI patrol appends a row), the write
+ * is abandoned before touching anything and the whole sync runs again.
+ */
+export async function syncWithSheet(spreadsheetId: string): Promise<SyncSummary> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await syncOnce(spreadsheetId);
+    } catch (err) {
+      if (!(err instanceof SheetChangedError) || attempt >= 2) throw err;
+    }
+  }
+}
+
