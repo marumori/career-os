@@ -1,3 +1,4 @@
+import { appendAuditEvent } from '../audit/auditService';
 /**
  * Bring-your-own AI.
  *
@@ -185,15 +186,39 @@ async function callAnthropic(model: string, key: string, system: string, prompt:
   }
 }
 
-/** Runs a prompt with the user's own AI provider, directly from the browser. */
-export async function runAiPrompt(system: string, prompt: string, settings: AiSettings = readAiSettings()): Promise<string> {
+/** Runs a prompt with the user's own AI provider, directly from the browser. Every send is audited (no content). */
+export async function runAiPrompt(
+  system: string,
+  prompt: string,
+  settings: AiSettings = readAiSettings(),
+  purpose = 'ai.prompt'
+): Promise<string> {
   if (settings.provider === 'manual') {
     throw new Error('Copy & paste mode: copy the prompt and run it in your own AI chat.');
   }
   const key = readAiKey();
   if (!key) throw new Error('Add your API key in AI settings first.');
   const model = effectiveModel(settings);
-  if (settings.provider === 'gemini') return callGemini(model, key, system, prompt);
-  if (settings.provider === 'openai') return callOpenAI(model, key, system, prompt);
-  return callAnthropic(model, key, system, prompt);
+  const meta = { provider: settings.provider, model, purpose, characters: system.length + prompt.length };
+  try {
+    const out =
+      settings.provider === 'gemini'
+        ? await callGemini(model, key, system, prompt)
+        : settings.provider === 'openai'
+          ? await callOpenAI(model, key, system, prompt)
+          : await callAnthropic(model, key, system, prompt);
+    appendAuditEvent({ eventType: 'EXPORT', action: `Sent to ${settings.provider} (${purpose})`, module: 'ai', operation: purpose, afterMetadata: meta });
+    return out;
+  } catch (err) {
+    appendAuditEvent({
+      eventType: 'ERROR',
+      action: `AI request failed (${purpose})`,
+      module: 'ai',
+      operation: purpose,
+      result: 'ERROR',
+      errorCode: 'AI_REQUEST_FAILED',
+      afterMetadata: { ...meta, message: err instanceof Error ? err.message.slice(0, 120) : 'unknown' }
+    });
+    throw err;
+  }
 }

@@ -14,7 +14,7 @@ import {
   WorkspaceSettings
 } from '../../types';
 import { DEFAULT_SETTINGS } from '../config/defaults';
-import { appendAuditEvent, readAuditLogs } from '../audit/auditService';
+import { appendAuditEvent, diffMetadata, readAuditLogs } from '../audit/auditService';
 import { EntityPrefix } from '../../types';
 import { generateCorrelationId, generateRecordId } from '../ids/idGenerator';
 
@@ -110,7 +110,12 @@ function writeJson<T>(key: string, value: T): void {
 }
 
 export const localWorkspace = {
-  loadAll(trigger: 'init' | 'refresh' = 'init'): WorkspaceData {
+  /**
+   * Reads the whole workspace. Only a real read by the user is audited: the
+   * app opening ('init') and a manual Refresh. Internal re-reads after each
+   * change are not, so they cannot push real history out of the log.
+   */
+  loadAll(trigger: 'init' | 'refresh' | 'internal' = 'internal'): WorkspaceData {
     const correlationId = generateCorrelationId();
     if (trigger === 'refresh') {
       appendAuditEvent({
@@ -151,7 +156,7 @@ export const localWorkspace = {
       }
     };
 
-    appendAuditEvent({
+    if (trigger !== 'internal') appendAuditEvent({
       eventType: 'READ',
       action: trigger === 'refresh' ? 'Read Workspace on Refresh' : 'Initial Workspace Load',
       module: 'overview',
@@ -238,8 +243,7 @@ export const localWorkspace = {
       module: 'opportunities',
       recordId: id,
       operation: 'opportunities.update',
-      beforeMetadata: { status: before.status, jobTitle: before.jobTitle },
-      afterMetadata: { status: updated.status, jobTitle: updated.jobTitle }
+      ...diffMetadata(before, updated)
     });
     return updated;
   },
@@ -295,7 +299,8 @@ export const localWorkspace = {
   updateApplication(
     id: string,
     patch: Partial<Application>,
-    isMeaningfulActivity = true
+    isMeaningfulActivity = true,
+    actor: 'user' | 'sync' = 'user'
   ): Application {
     const list = readJson<Application[]>(KEYS.applications, []);
     const idx = list.findIndex((a) => a.id === id);
@@ -314,11 +319,18 @@ export const localWorkspace = {
     appendAuditEvent({
       eventType: 'UPDATE',
       action: 'Update Application',
+      actor,
       module: 'applications',
       recordId: id,
       operation: 'applications.update',
-      beforeMetadata: { status: before.status, lastActivityAt: before.lastActivityAt },
-      afterMetadata: { status: updated.status, lastActivityAt: updated.lastActivityAt }
+      ...(() => {
+        // Status History in the sheet is built from these status values.
+        const d = diffMetadata(before, updated);
+        return {
+          beforeMetadata: { ...d.beforeMetadata, status: before.status, lastActivityAt: before.lastActivityAt },
+          afterMetadata: { ...d.afterMetadata, status: updated.status, lastActivityAt: updated.lastActivityAt }
+        };
+      })()
     });
     return updated;
   },
@@ -387,8 +399,7 @@ export const localWorkspace = {
       module: 'actions',
       recordId: id,
       operation: 'actions.update',
-      beforeMetadata: { status: before.status, dueDate: before.dueDate },
-      afterMetadata: { status: updated.status, dueDate: updated.dueDate }
+      ...diffMetadata(before, updated)
     });
     return updated;
   },
@@ -464,7 +475,7 @@ export const localWorkspace = {
       module: 'career',
       recordId: id,
       operation: 'cv.update',
-      afterMetadata: { label: updated.label, isPrimary: updated.isPrimary }
+      ...diffMetadata(before, updated)
     });
     return updated;
   },
@@ -507,7 +518,7 @@ export const localWorkspace = {
       action: 'Update Career Profile',
       module: 'career',
       operation: 'careerProfile.update',
-      afterMetadata: { targetRoles: updated.targetRoles, preferredLocation: updated.preferredLocation }
+      ...diffMetadata(current, updated)
     });
     return updated;
   },
@@ -530,8 +541,7 @@ export const localWorkspace = {
       action: 'Update Workspace Settings',
       module: 'settings',
       operation: 'settings.update',
-      beforeMetadata: { language: current.language, currency: current.currency },
-      afterMetadata: { language: updated.language, currency: updated.currency }
+      ...diffMetadata(current, updated)
     });
     return updated;
   },
@@ -551,21 +561,21 @@ export const localWorkspace = {
     if (!existing) return null;
     const updated: InterviewRecord = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
     writeJson(KEYS.interviews, list.map((i) => (i.id === id ? updated : i)));
-    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Interview Record', module: 'interviews', recordId: id, operation: 'localWorkspace.updateInterview', beforeMetadata: { status: existing.status }, afterMetadata: { status: updated.status } });
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Interview Record', module: 'interviews', recordId: id, operation: 'localWorkspace.updateInterview', ...diffMetadata(existing, updated) });
     return updated;
   },
   deleteInterview(id: string): void {
     const list = readJson<InterviewRecord[]>(KEYS.interviews, []);
     const now = new Date().toISOString();
     writeJson(KEYS.interviews, list.map((i) => (i.id === id ? { ...i, deletedAt: now, updatedAt: now } : i)));
-    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Interview Record', module: 'interviews', recordId: id, operation: 'localWorkspace.deleteInterview' });
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Interview Record', module: 'interviews', recordId: id, operation: 'localWorkspace.deleteInterview', beforeMetadata: (() => { const i = list.find((x) => x.id === id); return i ? { company: i.company, roundName: i.roundName, status: i.status } : undefined; })() });
   },
   createContact(input: Omit<ContactRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): ContactRecord {
     const now = new Date().toISOString();
     const record: ContactRecord = { ...input, id: generateRecordId('CON'), createdAt: now, updatedAt: now, deletedAt: null };
     const list = readJson<ContactRecord[]>(KEYS.contacts, []);
     writeJson(KEYS.contacts, [record, ...list]);
-    appendAuditEvent({ eventType: 'CREATE', action: 'Create Contact', module: 'contacts', recordId: record.id, operation: 'localWorkspace.createContact', afterMetadata: { fullName: record.fullName, company: record.company } });
+    appendAuditEvent({ eventType: 'CREATE', action: 'Create Contact', module: 'contacts', recordId: record.id, operation: 'localWorkspace.createContact', afterMetadata: { company: record.company, relationshipType: record.relationshipType } });
     return record;
   },
   updateContact(id: string, patch: Partial<ContactRecord>): ContactRecord | null {
@@ -574,14 +584,14 @@ export const localWorkspace = {
     if (!existing) return null;
     const updated: ContactRecord = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
     writeJson(KEYS.contacts, list.map((c) => (c.id === id ? updated : c)));
-    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Contact', module: 'contacts', recordId: id, operation: 'localWorkspace.updateContact' });
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Contact', module: 'contacts', recordId: id, operation: 'localWorkspace.updateContact', ...diffMetadata(existing, updated) });
     return updated;
   },
   deleteContact(id: string): void {
     const list = readJson<ContactRecord[]>(KEYS.contacts, []);
     const now = new Date().toISOString();
     writeJson(KEYS.contacts, list.map((c) => (c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c)));
-    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Contact', module: 'contacts', recordId: id, operation: 'localWorkspace.deleteContact' });
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Contact', module: 'contacts', recordId: id, operation: 'localWorkspace.deleteContact', beforeMetadata: (() => { const i = list.find((x) => x.id === id); return i ? { company: i.company, relationshipType: i.relationshipType } : undefined; })() });
   },
   createCareerEvidence(input: Omit<CareerEvidence, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): CareerEvidence {
     const now = new Date().toISOString();
@@ -597,14 +607,14 @@ export const localWorkspace = {
     if (!existing) return null;
     const updated: CareerEvidence = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
     writeJson(KEYS.careerEvidence, list.map((e) => (e.id === id ? updated : e)));
-    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Career Evidence', module: 'career', recordId: id, operation: 'localWorkspace.updateCareerEvidence' });
+    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Career Evidence', module: 'career', recordId: id, operation: 'localWorkspace.updateCareerEvidence', ...diffMetadata(existing, updated) });
     return updated;
   },
   deleteCareerEvidence(id: string): void {
     const list = readJson<CareerEvidence[]>(KEYS.careerEvidence, []);
     const now = new Date().toISOString();
     writeJson(KEYS.careerEvidence, list.map((e) => (e.id === id ? { ...e, deletedAt: now, updatedAt: now } : e)));
-    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Career Evidence', module: 'career', recordId: id, operation: 'localWorkspace.deleteCareerEvidence' });
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Career Evidence', module: 'career', recordId: id, operation: 'localWorkspace.deleteCareerEvidence', beforeMetadata: (() => { const i = list.find((x) => x.id === id); return i ? { category: i.category, verified: i.verified } : undefined; })() });
   },
   createEvidenceInboxItem(input: Omit<EvidenceInboxItem, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>): EvidenceInboxItem {
     const now = new Date().toISOString();
@@ -614,20 +624,20 @@ export const localWorkspace = {
     appendAuditEvent({ eventType: 'CREATE', action: 'Capture Evidence Inbox Item', module: 'evidence', recordId: record.id, operation: 'localWorkspace.createEvidenceInboxItem', afterMetadata: { sourceChannel: record.sourceChannel, status: record.status } });
     return record;
   },
-  updateEvidenceInboxItem(id: string, patch: Partial<EvidenceInboxItem>): EvidenceInboxItem | null {
+  updateEvidenceInboxItem(id: string, patch: Partial<EvidenceInboxItem>, actor: 'user' | 'sync' = 'user'): EvidenceInboxItem | null {
     const list = readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []);
     const existing = list.find((e) => e.id === id);
     if (!existing) return null;
     const updated: EvidenceInboxItem = { ...existing, ...patch, id: existing.id, updatedAt: new Date().toISOString() };
     writeJson(KEYS.evidenceInbox, list.map((e) => (e.id === id ? updated : e)));
-    appendAuditEvent({ eventType: 'UPDATE', action: 'Update Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.updateEvidenceInboxItem', beforeMetadata: { status: existing.status }, afterMetadata: { status: updated.status, matchedApplicationId: updated.matchedApplicationId } });
+    appendAuditEvent({ eventType: 'UPDATE', actor, action: 'Update Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.updateEvidenceInboxItem', ...diffMetadata(existing, updated) });
     return updated;
   },
   deleteEvidenceInboxItem(id: string): void {
     const list = readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []);
     const now = new Date().toISOString();
     writeJson(KEYS.evidenceInbox, list.map((e) => (e.id === id ? { ...e, deletedAt: now, updatedAt: now } : e)));
-    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.deleteEvidenceInboxItem' });
+    appendAuditEvent({ eventType: 'DELETE', action: 'Delete Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.deleteEvidenceInboxItem', beforeMetadata: (() => { const i = list.find((x) => x.id === id); return i ? { sourceChannel: i.sourceChannel, status: i.status, matchedApplicationId: i.matchedApplicationId } : undefined; })() });
   },
   restoreSnapshot(rawJson: string): { restoredCounts: Record<string, number> } {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -669,7 +679,10 @@ export const localWorkspace = {
       evidenceInbox: readJson<EvidenceInboxItem[]>(KEYS.evidenceInbox, []),
       cvVersions: readJson<CvVersion[]>(KEYS.cvVersions, []),
       careerProfile: readJson<CareerProfile>(KEYS.careerProfile, DEFAULT_CAREER_PROFILE),
-      settings: readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS)
+      settings: readJson<WorkspaceSettings>(KEYS.settings, DEFAULT_SETTINGS),
+      patrolLogs: readJson<PatrolLogEntry[]>(KEYS.patrolLogs, []),
+      // Already redacted when recorded: no tokens, keys, CV text or message bodies.
+      auditLogs: readAuditLogs()
     };
     appendAuditEvent({
       eventType: 'EXPORT',
@@ -810,18 +823,7 @@ export const localWorkspace = {
       });
     }
 
-    appendAuditEvent({
-      eventType: 'MIGRATION',
-      action: 'Pull & Merge from Google Sheets',
-      module: 'integrations',
-      operation: 'localWorkspace.mergeFromRemote',
-      dataSource: 'google_sheets',
-      afterMetadata: {
-        opportunities: mergedOpportunities.length,
-        applications: mergedApplications.length,
-        actions: mergedActions.length
-      }
-    });
+    // Audited by the caller (one SYNC event per sync that brought changes), not once per merge.
 
     return {
       opportunities: mergedOpportunities.length,

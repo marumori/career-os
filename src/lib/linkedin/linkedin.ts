@@ -51,7 +51,7 @@ export interface BulkJob {
 }
 
 export function importLinkedInJobs(jobs: BulkJob[]): { added: number; skipped: number } {
-  const current = localWorkspace.loadAll('init');
+  const current = localWorkspace.loadAll();
   const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions[0];
   const profile: CareerProfile = {
     ...current.careerProfile,
@@ -152,7 +152,7 @@ export function guessFromJobUrl(raw: string): { source: string; title: string; c
 }
 
 export function saveSingleJob(input: SingleJobInput): { status: 'added' | 'duplicate'; score?: number; id?: string } {
-  const current = localWorkspace.loadAll('init');
+  const current = localWorkspace.loadAll();
   const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions.find((c) => !c.deletedAt);
   const profile: CareerProfile = {
     ...current.careerProfile,

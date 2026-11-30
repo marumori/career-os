@@ -46,6 +46,7 @@ export const SHEET_TABS = {
   interviews: 'Interviews',
   history: 'Status History',
   patrol: 'Patrol Log',
+  audit: 'Audit Log',
   system: '_CareerOS'
 } as const;
 
@@ -60,6 +61,7 @@ export const SHEET_HEADERS = {
   interviews: ['ID', 'Application ID', 'Company', 'Job Title', 'Round', 'Type', 'Date', 'Status', 'Notes / Feedback'],
   history: ['Date', 'ID', 'Company', 'From', 'To', 'Source', 'Detail'],
   patrol: ['Run At', 'Result', 'Checked', 'Not Checked', 'Changes', 'Summary'],
+  audit: ['Audit ID', 'Time', 'Actor', 'Type', 'Action', 'Module', 'Record ID', 'Result', 'Error', 'Before', 'After', 'Correlation'],
   system: ['key', 'value']
 };
 
@@ -381,6 +383,48 @@ function historyFromAudit(logs: AuditEvent[], apps: Application[]): Row[] {
   return rows;
 }
 
+// ------------------------------------------------------------- audit log
+
+/** Change history kept in the sheet, so it survives a cleared browser and is shared by your devices. READ events stay local. */
+const MAX_SHEET_AUDIT_ROWS = 2000;
+
+function auditRow(e: AuditEvent): Row {
+  return [
+    e.auditId, e.timestamp, e.actor, e.eventType, e.action, e.module, s(e.recordId), e.result, s(e.errorCode),
+    e.beforeMetadata ? JSON.stringify(e.beforeMetadata) : '', e.afterMetadata ? JSON.stringify(e.afterMetadata) : '', e.correlationId
+  ];
+}
+
+function auditFromRows(values: Row[] | undefined): AuditEvent[] {
+  const json = (v: string) => {
+    if (!v) return undefined;
+    try {
+      return JSON.parse(v) as Record<string, unknown>;
+    } catch {
+      return undefined;
+    }
+  };
+  return rowsToRecords(values)
+    .filter((r) => r['Audit ID'] && r['Time'])
+    .map((r) => ({
+      auditId: r['Audit ID'],
+      timestamp: r['Time'],
+      actor: (r['Actor'] || 'user') as AuditEvent['actor'],
+      eventType: (r['Type'] || 'SYSTEM') as AuditEvent['eventType'],
+      action: r['Action'],
+      module: (r['Module'] || 'overview') as AuditEvent['module'],
+      recordId: r['Record ID'] || undefined,
+      operation: r['Action'],
+      result: r['Result'] === 'ERROR' ? 'ERROR' : 'SUCCESS',
+      dataSource: 'google_sheets',
+      correlationId: r['Correlation'],
+      beforeMetadata: json(r['Before']),
+      afterMetadata: json(r['After']),
+      errorCode: r['Error'] || undefined,
+      schemaVersion: '1.0.0'
+    }));
+}
+
 // ------------------------------------------------------- dashboard formulas
 
 function dashboardValues(active: string[]): Row[] {
@@ -500,6 +544,8 @@ export interface SheetChanges {
   syncedAt: string;
   /** What the hand-editable tabs looked like when read, so a write can detect edits made meanwhile. */
   fingerprint: string;
+  /** Audit events stored in the sheet (from all your devices). */
+  audit: AuditEvent[];
 }
 
 function rowsToRecords(values: Row[] | undefined): Record<string, string>[] {
@@ -570,12 +616,12 @@ export async function readSheetChanges(
   reconcile?: (snapshot: Snapshot) => WorkspaceData | void
 ): Promise<SheetChanges> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
-  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history];
+  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history, SHEET_TABS.audit];
   const query = tabs.map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`).join('&');
   const res = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
     `${SHEETS_API}/${spreadsheetId}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE`
   );
-  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV] = (res.valueRanges ?? []).map((r) => r.values);
+  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV] = (res.valueRanges ?? []).map((r) => r.values);
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
 
@@ -874,7 +920,8 @@ export async function readSheetChanges(
     newUpdates,
     history: [...rowsToRecords(historyV).map((r) => SHEET_HEADERS.history.map((h) => r[h] ?? '')), ...historyAdds],
     syncedAt: now,
-    fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV])
+    fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV]),
+    audit: auditFromRows(auditV)
   };
 }
 
@@ -885,7 +932,9 @@ export async function writeWorkspaceToSheets(
   data: WorkspaceData,
   existingHistory: Row[] = [],
   /** From readSheetChanges: abort if the hand-editable tabs changed since then. */
-  expectedFingerprint?: string
+  expectedFingerprint?: string,
+  /** Audit rows already in the sheet, kept alongside this device's events. */
+  existingAudit: AuditEvent[] = []
 ): Promise<SyncResult> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
   const live = <T extends { deletedAt?: string | null }>(xs: T[] | undefined) => (xs ?? []).filter((x) => !x.deletedAt);
@@ -939,7 +988,7 @@ export async function writeWorkspaceToSheets(
   // Read the current size of every tab we rewrite. The editable tabs are read in
   // full: if someone (or the AI patrol) changed them since readSheetChanges, stop
   // and let the caller sync again instead of overwriting their rows.
-  const sizeTabs = [...EDITABLE_TABS, T.history, T.system] as string[];
+  const sizeTabs = [...EDITABLE_TABS, T.history, T.system, T.audit] as string[];
   const current = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
     `${SHEETS_API}/${spreadsheetId}/values:batchGet?${sizeTabs
       .map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`)
@@ -987,7 +1036,18 @@ export async function writeWorkspaceToSheets(
         { range: `${q(T.interviews)}!A1`, values: padded(T.interviews, [SHEET_HEADERS.interviews, ...interviewRows]) },
         { range: `${q(T.history)}!A1`, values: padded(T.history, [SHEET_HEADERS.history, ...historyRows]) },
         { range: `${q(T.patrol)}!A1`, values: [SHEET_HEADERS.patrol] },
-        { range: `${q(T.system)}!A1`, values: padded(T.system, snapshotRows(snap)) }
+        { range: `${q(T.system)}!A1`, values: padded(T.system, snapshotRows(snap)) },
+        {
+          range: `${q(T.audit)}!A1`,
+          values: padded(T.audit, [
+            SHEET_HEADERS.audit,
+            ...Array.from(new Map([...existingAudit, ...data.auditLogs].map((e) => [e.auditId, e])).values())
+              .filter((e) => e.eventType !== 'READ')
+              .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+              .slice(0, MAX_SHEET_AUDIT_ROWS)
+              .map(auditRow)
+          ])
+        }
       ]
     })
   });

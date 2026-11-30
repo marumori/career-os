@@ -210,7 +210,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const reloadSilently = useCallback(() => {
     try {
-      const loaded = localWorkspace.loadAll('init');
+      const loaded = localWorkspace.loadAll();
       setData(loaded);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Storage write verification failed');
@@ -265,7 +265,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
       }
       if (r.newUpdates > 0 || r.sheetEdits > 0) {
-        setSyncNotice(syncSummary(r, localWorkspace.loadAll('init').settings.language === 'zh-HK'));
+        setSyncNotice(syncSummary(r, localWorkspace.loadAll().settings.language === 'zh-HK'));
       }
       return true;
     } catch (err) {
@@ -312,7 +312,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         errorCode: 'WORKSPACE_OWNER_MISMATCH',
         dataSource: 'google_sheets'
       });
-      const zh = localWorkspace.loadAll('init').settings.language === 'zh-HK';
+      const zh = localWorkspace.loadAll().settings.language === 'zh-HK';
       throw new Error(
         zh
           ? `此瀏覽器的 Career OS 資料屬於 ${maskEmail(check.owner)}。請用該帳戶登入；如要給另一人使用，請先在「Google 與同步」按「登出並清除此瀏覽器」。`
@@ -375,7 +375,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     fetchOAuthConfig().then((cfg) => {
       if (active) setOauthConfigured(cfg.configured);
     });
-    const current0 = () => localWorkspace.loadAll('init');
+    const current0 = () => localWorkspace.loadAll();
 
     // Runs on load and whenever the bookmarklet re-targets an already-open dashboard tab.
     const handleIncoming = () => {
@@ -459,7 +459,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         reloadSilently();
         if (autoSync) scheduleAutoSheetSync();
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Operation failed');
+        const msg = err instanceof Error ? err.message : 'Operation failed';
+        setErrorMessage(msg);
+        appendAuditEvent({
+          eventType: 'ERROR',
+          action: 'Change could not be saved',
+          module: 'overview',
+          operation: 'localWorkspace.write',
+          result: 'ERROR',
+          errorCode: /quota/i.test(msg) ? 'STORAGE_FULL' : 'WRITE_FAILED',
+          afterMetadata: { message: msg.slice(0, 120) }
+        });
       }
     },
     [reloadSilently, scheduleAutoSheetSync]
@@ -561,7 +571,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         warning = extracted.warning;
         if (text) localWorkspace.updateCvVersion(cv.id, { markdown: text });
       }
-      const keywords = text ? extractTop20AtsKeywords(text, localWorkspace.loadAll('init').careerProfile.customAtsTerms) : [];
+      const keywords = text ? extractTop20AtsKeywords(text, localWorkspace.loadAll().careerProfile.customAtsTerms) : [];
       const scannedAt = new Date().toISOString();
 
       localWorkspace.updateCvVersion(cv.id, {
@@ -589,7 +599,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setIsSyncing(true);
       try {
         const { markdown, sourceFormat, warning } = await convertCvToMarkdown(file);
-        const customTerms = localWorkspace.loadAll('init').careerProfile.customAtsTerms;
+        const customTerms = localWorkspace.loadAll().careerProfile.customAtsTerms;
         const keywords = markdown ? extractTop20AtsKeywords(markdown, customTerms) : [];
         const label = (opts.label ?? '').trim() || file.name.replace(/\.[^.]+$/, '');
         const mdName = markdownFileName(file.name);
@@ -604,7 +614,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }
         }
 
-        const isFirst = localWorkspace.loadAll('init').cvVersions.filter((c) => !c.deletedAt).length === 0;
+        const isFirst = localWorkspace.loadAll().cvVersions.filter((c) => !c.deletedAt).length === 0;
         const makePrimary = opts.makePrimary ?? isFirst;
         const cv = localWorkspace.createCvVersion({
           label,
@@ -627,7 +637,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         reloadSilently();
         setSyncNotice(
-          localWorkspace.loadAll('init').settings.language === 'zh-HK'
+          localWorkspace.loadAll().settings.language === 'zh-HK'
             ? `已儲存 CV「${label}」${drive ? '（此裝置及你的 Google Drive）' : '（此裝置）'}，找到 ${keywords.length} 個關鍵字。`
             : `Saved "${label}"${drive ? ' on this device and in your Google Drive' : ' on this device'}${makePrimary ? ' as your default CV' : ''}. Found ${keywords.length} keywords.`
         );
@@ -635,6 +645,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Could not read this CV file.';
         setErrorMessage(msg);
+        appendAuditEvent({
+          eventType: 'ERROR',
+          action: 'CV upload failed',
+          module: 'career',
+          operation: 'cv.addFromFile',
+          result: 'ERROR',
+          errorCode: 'CV_UPLOAD_FAILED',
+          afterMetadata: { message: msg.slice(0, 120), fileType: file.type }
+        });
         return { cv: null, keywords: [], warning: msg };
       } finally {
         setIsSyncing(false);
@@ -667,7 +686,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       load('refresh');
       const conn = readGoogleConnection();
       if (!conn.connected || !conn.spreadsheetId) return;
-      const zh = localWorkspace.loadAll('init').settings.language === 'zh-HK';
+      const zh = localWorkspace.loadAll().settings.language === 'zh-HK';
       if (!hasLiveGoogleToken()) {
         setLiveToken(false);
         setSyncNotice(
@@ -849,7 +868,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
         if (cv.isPrimary) syncProfileFromKeywords(keywords, md);
         setSyncNotice(
-          localWorkspace.loadAll('init').settings.language === 'zh-HK'
+          localWorkspace.loadAll().settings.language === 'zh-HK'
             ? `已儲存「${cv.label}」${driveFields.driveFileId ? '並更新 Google Drive 副本' : ''}，找到 ${keywords.length} 個關鍵字。`
             : `Saved "${cv.label}"${driveFields.driveFileId ? ' and updated the copy in your Google Drive' : ''}. Found ${keywords.length} keywords.`
         );

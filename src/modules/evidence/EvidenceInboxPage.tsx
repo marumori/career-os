@@ -67,7 +67,7 @@ export const EvidenceInboxPage: React.FC = () => {
     }
     setReading(true);
     try {
-      const out = await runAiPrompt(UPDATE_EXTRACT_SYSTEM, buildUpdateExtractPrompt(text, activeApplications, data.settings.applicationStatuses));
+      const out = await runAiPrompt(UPDATE_EXTRACT_SYSTEM, buildUpdateExtractPrompt(text, activeApplications, data.settings.applicationStatuses), readAiSettings(), 'update.extract');
       const ai = parseExtractJson(out);
       const valid = ai?.matchedApplicationId && appById(ai.matchedApplicationId) ? ai.matchedApplicationId : rules.matchedApplicationId;
       setDraft({ ...rules, ...(ai ?? {}), matchedApplicationId: valid, why: ai?.why || rules.why } as ExtractedUpdate);

@@ -1,4 +1,5 @@
 import { localWorkspace } from '../storage/localWorkspace';
+import { mergeAuditLogs } from '../audit/auditService';
 import { readAutoApplyUpdates } from '../updates/updates';
 import { readSheetChanges, SheetChangedError, writeWorkspaceToSheets } from './sheetsSync';
 
@@ -15,30 +16,31 @@ export type SyncSummary = {
  * matched updates, then write the merged result back in place.
  */
 async function syncOnce(spreadsheetId: string): Promise<SyncSummary> {
-  const local = localWorkspace.loadAll('init');
+  const local = localWorkspace.loadAll();
   const changes = await readSheetChanges(spreadsheetId, local, (snap) => {
     const renamed = localWorkspace.resolveIdClashes(snap);
-    return Object.keys(renamed).length ? localWorkspace.loadAll('init') : undefined;
+    return Object.keys(renamed).length ? localWorkspace.loadAll() : undefined;
   });
   localWorkspace.mergeFromRemote(changes);
+  mergeAuditLogs(changes.audit);
   let autoApplied = 0;
   if (readAutoApplyUpdates()) {
-    const apps = localWorkspace.loadAll('init').applications;
+    const apps = localWorkspace.loadAll().applications;
     for (const u of changes.newUpdates) {
       const app = apps.find((a) => a.id === u.matchedApplicationId && !a.deletedAt);
       if (!app || !u.suggestedStatus || u.suggestedStatus === app.status) continue;
-      localWorkspace.updateApplication(app.id, { status: u.suggestedStatus });
+      localWorkspace.updateApplication(app.id, { status: u.suggestedStatus }, true, 'sync');
       localWorkspace.updateEvidenceInboxItem(u.id, {
         status: 'Confirmed',
         autoApplied: true,
         previousStatus: app.status,
         confirmedAt: new Date().toISOString()
-      });
+      }, 'sync');
       autoApplied++;
     }
   }
-  const merged = localWorkspace.loadAll('init');
-  const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history, changes.fingerprint);
+  const merged = localWorkspace.loadAll();
+  const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history, changes.fingerprint, changes.audit);
   return { sheetEdits: changes.sheetEdits, newUpdates: changes.newUpdates.length, autoApplied, applications: res.applicationsCount };
 }
 
