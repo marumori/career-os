@@ -114,6 +114,43 @@ export interface SingleJobInput {
  * Save one job (from the "save this job" bookmark or a pasted JD) with an ATS fit
  * score. The job description is kept so CV Review can match against it later.
  */
+/** Best guess of source, title and company from a job link (no network: we never fetch the page). */
+export function guessFromJobUrl(raw: string): { source: string; title: string; company: string } {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return { source: '', title: '', company: '' };
+  }
+  const host = u.hostname.replace(/^www\./, '');
+  const words = (slug: string) =>
+    decodeURIComponent(slug)
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\d{5,}\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+  if (/jobsdb\.com$/.test(host)) {
+    // hk.jobsdb.com/job/12345678 or /hk/en/job/financial-controller-1234567
+    const slug = /\/job\/([^/?#]+)/.exec(u.pathname)?.[1] ?? '';
+    return { source: 'JobsDB', title: /[a-z]/i.test(slug) ? words(slug) : '', company: '' };
+  }
+  if (/linkedin\.com$/.test(host)) {
+    const slug = /\/jobs\/view\/([^/?#]+)/.exec(u.pathname)?.[1] ?? '';
+    const t = /[a-z]/i.test(slug) ? words(slug.replace(/-at-.+$/, '')) : '';
+    const c = /-at-(.+?)(?:-\d+)?$/.exec(slug)?.[1];
+    return { source: 'LinkedIn', title: t, company: c ? words(c) : '' };
+  }
+  if (/indeed\./.test(host)) return { source: 'Indeed', title: '', company: '' };
+  if (/workday|myworkdayjobs|successfactors|taleo|greenhouse|lever\.co|smartrecruiters/.test(host)) {
+    const parts = u.pathname.split('/').filter(Boolean);
+    const slug = parts.reverse().find((p) => /[a-z]{3,}-[a-z]{3,}/i.test(p)) ?? '';
+    return { source: 'Company Website', title: slug ? words(slug) : '', company: '' };
+  }
+  const brand = host.split('.').slice(-3).find((p) => !/^(careers?|jobs|apply|hk|com|www|co|org|net)$/.test(p)) ?? '';
+  return { source: 'Company Website', title: '', company: brand ? brand.charAt(0).toUpperCase() + brand.slice(1) : '' };
+}
+
 export function saveSingleJob(input: SingleJobInput): { status: 'added' | 'duplicate'; score?: number; id?: string } {
   const current = localWorkspace.loadAll('init');
   const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions.find((c) => !c.deletedAt);

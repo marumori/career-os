@@ -1,10 +1,28 @@
 import React, { useState } from 'react';
 import { Calendar, Plus, Trash2, CheckCircle2, Clock } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { toast } from '../../components/Feedback';
+import { label } from '../../lib/i18n/labels';
 import { InterviewRecord } from '../../types';
 
+const IV_TYPE_ZH: Record<string, string> = {
+  'HR Screening': 'HR 初步面試',
+  'Hiring Manager': '部門主管',
+  'Technical / Case': '技術 / 個案',
+  Panel: '小組面試',
+  'Executive / Final': '高層 / 最後一輪',
+  Other: '其他'
+};
+
+const F: React.FC<{ label: string; wide?: boolean; children: React.ReactNode }> = ({ label: text, wide, children }) => (
+  <label className={`block ${wide ? 'md:col-span-2' : ''}`}>
+    <span className="mb-1 block text-xs font-medium text-slate-600">{text}</span>
+    {children}
+  </label>
+);
+
 export const InterviewsPage: React.FC = () => {
-  const { activeInterviews, activeApplications, createInterview, updateInterview, deleteInterview, createAction, data } = useWorkspace();
+  const { activeInterviews, activeApplications, createInterview, updateInterview, updateApplication, deleteInterview, createAction, data } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
 
   const [company, setCompany] = useState('');
@@ -41,6 +59,18 @@ export const InterviewsPage: React.FC = () => {
       status: 'Scheduled',
       prepNotes: prepNotes.trim() || undefined
     });
+    const linked = activeApplications.find((a) => a.id === linkedApplicationId);
+    if (linked && ['Applied', 'Screening'].includes(linked.status)) {
+      const prev = linked.status;
+      updateApplication(linked.id, { status: 'Interviewing' });
+      toast({
+        message: isZh ? `已加入面試，${linked.company} 已改為「面試中」` : `Interview added. ${linked.company} moved to Interviewing.`,
+        actionLabel: isZh ? '復原狀態' : 'Undo status',
+        onAction: () => updateApplication(linked.id, { status: prev })
+      });
+    } else {
+      toast(isZh ? '已加入面試' : 'Interview added');
+    }
     setCompany('');
     setJobTitle('');
     setLinkedApplicationId('');
@@ -67,24 +97,40 @@ export const InterviewsPage: React.FC = () => {
           <Plus className="h-4 w-4 text-indigo-600" />
           {isZh ? '新增面試輪次' : 'Add Interview Round'}
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <select value={linkedApplicationId} onChange={(e) => handleSelectApp(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-            <option value="">{isZh ? '-- 關聯申請記錄 (可選) --' : '-- Link Application (Optional) --'}</option>
-            {activeApplications.map((a) => (
-              <option key={a.id} value={a.id}>{a.id} · {a.company} - {a.jobTitle}</option>
-            ))}
-          </select>
-          <input required value={company} onChange={(e) => setCompany(e.target.value)} placeholder={isZh ? '公司名稱 *' : 'Company *'} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-          <input required value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder={isZh ? '職位名稱 *' : 'Job Title *'} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-          <input type="number" min={1} value={roundNumber} onChange={(e) => setRoundNumber(Number(e.target.value))} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-          <select value={interviewType} onChange={(e) => { setInterviewType(e.target.value as InterviewRecord['interviewType']); setRoundName(e.target.value); }} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-            {['HR Screening', 'Hiring Manager', 'Technical / Case', 'Panel', 'Executive / Final', 'Other'].map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-          <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-          <input value={interviewerNames} onChange={(e) => setInterviewerNames(e.target.value)} placeholder={isZh ? '面試官姓名 / 職稱' : 'Interviewer(s)'} className="rounded-lg border border-slate-200 px-3 py-2 text-sm md:col-span-1" />
-          <input value={prepNotes} onChange={(e) => setPrepNotes(e.target.value)} placeholder={isZh ? '準備重點 / 問題備忘' : 'Preparation notes'} className="rounded-lg border border-slate-200 px-3 py-2 text-sm md:col-span-2" />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 [&_input]:w-full [&_select]:w-full [&_input]:min-h-[44px] [&_select]:min-h-[44px]">
+          <F label={isZh ? '哪個申請？' : 'Which application?'} wide>
+            <select value={linkedApplicationId} onChange={(e) => handleSelectApp(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+              <option value="">{isZh ? '— 選擇申請（自動填公司及職位）—' : '— Pick one (fills company and role) —'}</option>
+              {activeApplications.map((a) => (
+                <option key={a.id} value={a.id}>{a.company} · {a.jobTitle}</option>
+              ))}
+            </select>
+          </F>
+          <F label={isZh ? '公司 *' : 'Company *'}>
+            <input required value={company} onChange={(e) => setCompany(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          </F>
+          <F label={isZh ? '職位 *' : 'Role *'}>
+            <input required value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          </F>
+          <F label={isZh ? '日期及時間' : 'Date and time'}>
+            <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+          </F>
+          <F label={isZh ? '面試類型' : 'Interview type'}>
+            <select value={interviewType} onChange={(e) => { setInterviewType(e.target.value as InterviewRecord['interviewType']); setRoundName(e.target.value); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+              {['HR Screening', 'Hiring Manager', 'Technical / Case', 'Panel', 'Executive / Final', 'Other'].map((t) => (
+                <option key={t} value={t}>{isZh ? IV_TYPE_ZH[t] ?? t : t}</option>
+              ))}
+            </select>
+          </F>
+          <F label={isZh ? '第幾輪' : 'Round'}>
+            <input type="number" inputMode="numeric" min={1} value={roundNumber} onChange={(e) => setRoundNumber(Number(e.target.value))} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          </F>
+          <F label={isZh ? '面試官（選填）' : 'Interviewer (optional)'}>
+            <input value={interviewerNames} onChange={(e) => setInterviewerNames(e.target.value)} placeholder={isZh ? '例如：Finance Director' : 'e.g. Finance Director'} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          </F>
+          <F label={isZh ? '準備重點（選填）' : 'Prep notes (optional)'} wide>
+            <input value={prepNotes} onChange={(e) => setPrepNotes(e.target.value)} placeholder={isZh ? '例如：準備 month-end close 例子' : 'e.g. prepare a month-end close example'} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+          </F>
         </div>
         <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
           <Calendar className="h-4 w-4" />
@@ -102,7 +148,7 @@ export const InterviewsPage: React.FC = () => {
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs text-slate-400">{item.id}</span>
+                  <span className="hidden font-mono text-xs text-slate-400 sm:inline">{item.id}</span>
                   <span className="font-semibold text-slate-900">{item.company} · {item.jobTitle}</span>
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">R{item.roundNumber} · {item.interviewType}</span>
                   {item.linkedApplicationId && <span className="font-mono text-xs text-indigo-600">{item.linkedApplicationId}</span>}
@@ -120,7 +166,7 @@ export const InterviewsPage: React.FC = () => {
                   className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium"
                 >
                   {['Scheduled', 'Completed', 'Rescheduled', 'Cancelled', 'Passed', 'Rejected'].map((st) => (
-                    <option key={st} value={st}>{st}</option>
+                    <option key={st} value={st}>{label(st, isZh)}</option>
                   ))}
                 </select>
                 <button

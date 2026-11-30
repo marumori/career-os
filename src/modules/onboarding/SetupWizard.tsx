@@ -5,7 +5,7 @@ import {
   Bot,
   CheckCircle2,
   FileText,
-  Laptop,
+  Smartphone,
   Linkedin,
   Loader2,
   Lock,
@@ -13,7 +13,8 @@ import {
   Sparkles,
   Target,
   X,
-  ShieldCheck
+  ShieldCheck,
+  FileUp,
 } from 'lucide-react';
 import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -40,7 +41,7 @@ export function markOnboarded(): void {
 }
 
 type StepId = 'welcome' | 'google' | 'linkedin' | 'ai' | 'cv' | 'ats' | 'prefs' | 'done';
-const STEPS: StepId[] = ['welcome', 'google', 'linkedin', 'ai', 'cv', 'ats', 'prefs', 'done'];
+const ALL_STEPS: StepId[] = ['welcome', 'cv', 'ats', 'google', 'prefs', 'ai', 'linkedin', 'done'];
 
 export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: ModuleId) => void }> = ({ onClose, onNavigate }) => {
   const {
@@ -59,6 +60,8 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
     setLanguage
   } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
+  // Phone-first order: the CV is what unlocks value, so it comes first. Google is skipped when this site has no sign-in set up.
+  const STEPS = useMemo(() => ALL_STEPS.filter((x) => x !== 'google' || oauthConfigured), [oauthConfigured]);
   const [step, setStep] = useState<StepId>('welcome');
   const idx = STEPS.indexOf(step);
 
@@ -78,7 +81,6 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
   }));
   const cvInput = useRef<HTMLInputElement | null>(null);
   const liInput = useRef<HTMLInputElement | null>(null);
-  const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
 
   const go = (d: 1 | -1) => setStep(STEPS[Math.min(STEPS.length - 1, Math.max(0, idx + d))]);
 
@@ -150,20 +152,21 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
     linkedin: ['Add your LinkedIn', '加入你的 LinkedIn'],
     ai: ['Choose your AI', '選擇你的 AI'],
     cv: ['Upload your CV', '上傳你的 CV'],
-    ats: ['Your top 20 ATS keywords', '你的 20 個 ATS 關鍵字'],
+    ats: ['Your top 20 CV keywords', '你 CV 的 20 個關鍵字'],
     prefs: ['What are you looking for?', '你在找甚麼工作？'],
     done: ['You are all set', '設定完成']
   };
 
-  const input = (label: string, value: string, onChange: (v: string) => void, ph = '') => (
+  const input = (label: string, value: string, onChange: (v: string) => void, ph = '', numeric = false) => (
     <label className="block text-xs font-medium text-slate-700">
       {label}
       <input
         type="text"
+        inputMode={numeric ? 'numeric' : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={ph}
-        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        className="mt-1 block min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
       />
     </label>
   );
@@ -171,7 +174,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
   return (
     <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
       <div className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:pt-2">
           <div className="flex items-center gap-2 text-xs text-slate-500">
             {STEPS.slice(1, -1).map((s, i) => (
               <span
@@ -184,11 +187,11 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
             <button
               type="button"
               onClick={() => setLanguage(isZh ? 'en' : 'zh-HK')}
-              className="text-xs font-medium text-slate-600 hover:text-indigo-700"
+              className="min-h-[44px] px-2 text-sm font-medium text-slate-600 hover:text-indigo-700"
             >
               {isZh ? 'English' : '中文'}
             </button>
-            <button type="button" onClick={() => finish()} aria-label="Close" className="text-slate-400 hover:text-slate-700">
+            <button type="button" onClick={() => finish()} aria-label={isZh ? '關閉' : 'Close'} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -202,7 +205,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
             <h2 className="text-lg font-bold text-slate-900">{titles[step][isZh ? 1 : 0]}</h2>
           </div>
 
-          {errorMessage && step !== 'welcome' && (
+          {errorMessage && step !== 'welcome' && oauthConfigured && (
             <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">{errorMessage}</div>
           )}
 
@@ -222,7 +225,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               </p>
               <ol className="grid gap-2 sm:grid-cols-3">
                 {[
-                  [isZh ? '連接 Google、上傳 CV' : 'Connect Google, upload CV', isZh ? '約 3 分鐘' : 'about 3 minutes'],
+                  [isZh ? '上傳 CV' : 'Upload your CV', isZh ? '約 2 分鐘' : 'about 2 minutes'],
                   [isZh ? '找職位、改寫 CV' : 'Find jobs, tailor CV', isZh ? '每次搜尋' : 'each search'],
                   [isZh ? '追蹤申請、自動跟進' : 'Track and automate', isZh ? '每日' : 'every day']
                 ].map(([title, when], i) => (
@@ -235,7 +238,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               </ol>
               <ul className="space-y-1.5 text-xs text-slate-600">
                 {[
-                  isZh ? '本站沒有資料庫，伺服器從不接收你的 CV、紀錄、Google Token 或 AI Key。' : 'No database here. The server never receives your CV, records, Google token or AI key.',
+                  isZh ? '本站沒有資料庫，你的 CV 及求職紀錄從不經過我們的伺服器。' : 'No database here. Your CV and records never pass through our server.',
                   isZh ? '用你自己的 AI（ChatGPT、Gemini 或 Claude）。' : 'You use your own AI (ChatGPT, Gemini or Claude).'
                 ].map((x) => (
                   <li key={x} className="flex gap-2">
@@ -245,18 +248,13 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
                 ))}
               </ul>
               <div className="flex gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                <Laptop className="mt-0.5 h-4 w-4 shrink-0" />
+                <Smartphone className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {isZh
-                    ? '設定及 LinkedIn 搜尋請用電腦完成。之後在手機登入同一 Google 帳戶，即可查看及更新。'
-                    : 'Do setup and LinkedIn search on a laptop. Afterwards, sign in with the same Google account on your phone to view and update.'}
+                    ? '用手機就可以完成，約 2 分鐘。之後可以「加至主畫面」，像 App 一樣打開。'
+                    : 'You can do all of this on your phone in about 2 minutes. Then use "Add to Home Screen" to open it like an app.'}
                 </span>
               </div>
-              {isNarrow && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  {isZh ? '你正在使用手機。可以繼續，但建議在電腦完成連接步驟。' : 'You are on a phone. You can continue, but connecting is easier on a laptop.'}
-                </div>
-              )}
             </div>
           )}
 
@@ -269,8 +267,8 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               </p>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '只要求 drive.file 權限：只能存取 Career OS 自己建立或你親自選擇的檔案，看不到你 Drive 其他內容。'
-                  : 'Only the drive.file permission is requested: Career OS can only open files it created or that you pick, never the rest of your Drive.'}
+                  ? 'Career OS 只能打開它自己建立或你親自揀選的檔案，看不到你 Drive 其他內容。'
+                  : 'Career OS can only open files it created or that you pick, never the rest of your Drive.'}
               </p>
               {googleConnection.connected ? (
                 <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
@@ -305,13 +303,17 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
                     ? 'LinkedIn 不允許外部程式讀取個人檔案。在你的 LinkedIn 檔案按「More → Save to PDF」，上傳後 CV 審閱會核對 CV 與 LinkedIn 是否一致。'
                     : 'LinkedIn does not let outside apps read profiles. On your profile click "More → Save to PDF" and upload it here, so the CV review can check your CV matches LinkedIn.'}
                 </p>
-                <input
-                  ref={liInput}
-                  type="file"
-                  accept=".pdf"
-                  onChange={(e) => saveLinkedIn(e.target.files?.[0] ?? null)}
-                  className="mt-2 block w-full text-xs"
-                />
+                <label className="flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-3 text-sm font-semibold text-indigo-700 active:bg-indigo-100">
+                  <FileUp className="h-5 w-5" />
+                  <span className="truncate">{isZh ? '選擇 LinkedIn PDF' : 'Choose LinkedIn PDF'}</span>
+                  <input
+                    ref={liInput}
+                    type="file"
+                    accept=".pdf"
+                    onChange={(e) => saveLinkedIn(e.target.files?.[0] ?? null)}
+                    className="sr-only"
+                  />
+                </label>
                 {liBusy && <Loader2 className="mt-2 h-4 w-4 animate-spin text-indigo-600" />}
                 {liMsg && <p className="mt-2 text-emerald-700">{liMsg}</p>}
               </div>
@@ -323,23 +325,46 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
             </div>
           )}
 
-          {step === 'ai' && <AiSettingsPanel isZh={isZh} />}
+          {step === 'ai' && (
+            <div className="space-y-3 text-sm text-slate-700">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+                <div className="font-semibold text-emerald-900">{isZh ? '預設：用你平時的 ChatGPT / Claude，免費' : 'Default: use the ChatGPT / Claude app you already have, free'}</div>
+                <p className="mt-1 text-xs leading-relaxed text-emerald-900/80">
+                  {isZh
+                    ? 'Career OS 會幫你準備好問題，你按「複製」再貼到 ChatGPT，然後把答案貼回來。不需要任何設定。'
+                    : 'Career OS writes the question for you. Tap Copy, paste it into ChatGPT, then paste the answer back. Nothing to set up.'}
+                </p>
+              </div>
+              <details className="rounded-xl border border-slate-200 p-3">
+                <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-medium text-slate-700">
+                  {isZh ? '進階：讓 Career OS 直接幫你問 AI（需要 API Key）' : 'Advanced: let Career OS ask the AI directly (needs an API key)'}
+                </summary>
+                <div className="mt-2">
+                  <AiSettingsPanel isZh={isZh} />
+                </div>
+              </details>
+            </div>
+          )}
 
           {step === 'cv' && (
             <div className="space-y-3 text-sm text-slate-700">
               <p>
                 {isZh
-                  ? '支援 PDF、Word (.docx) 或 Markdown (.md)。CV 會在你的瀏覽器內轉成 Markdown 保存並設為預設 CV。Markdown 比 PDF 小得多，AI 讀取時更省 token。'
-                  : 'PDF, Word (.docx) or Markdown (.md). Your CV is converted to Markdown in your browser and saved as your default CV. Markdown is far smaller than PDF, so your AI uses fewer tokens.'}
+                  ? '支援 PDF 或 Word。CV 只在你的手機或電腦內讀取，不會上傳到我們的伺服器。'
+                  : 'PDF or Word. Your CV is read on your own phone or computer and never uploaded to our server.'}
               </p>
-              <input
-                ref={cvInput}
-                type="file"
-                accept={ACCEPTED_CV_TYPES}
-                disabled={isSyncing}
-                onChange={(e) => onCvFile(e.target.files?.[0] ?? null)}
-                className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs file:mr-3 file:rounded-md file:border-0 file:bg-indigo-600 file:px-3 file:py-1 file:text-xs file:font-medium file:text-white"
-              />
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-3 text-sm font-semibold text-indigo-700 active:bg-indigo-100">
+                <FileUp className="h-5 w-5" />
+                <span className="truncate">{primaryCv ? (isZh ? `已上傳：${primaryCv.label}（按此更換）` : `Uploaded: ${primaryCv.label} (tap to replace)`) : isZh ? '選擇 CV 檔案（PDF / Word）' : 'Choose your CV (PDF / Word)'}</span>
+                <input
+                  ref={cvInput}
+                  type="file"
+                  accept={ACCEPTED_CV_TYPES}
+                  disabled={isSyncing}
+                  onChange={(e) => onCvFile(e.target.files?.[0] ?? null)}
+                  className="sr-only"
+                />
+              </label>
               {isSyncing && (
                 <div className="flex items-center gap-2 text-xs text-indigo-700">
                   <Loader2 className="h-4 w-4 animate-spin" /> {isZh ? '轉換中…' : 'Converting…'}
@@ -428,12 +453,12 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
           {step === 'prefs' && (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                {input(isZh ? '目標職位（逗號分隔）' : 'Target roles (comma separated)', prefs.targetRoles, (v) => setPrefs({ ...prefs, targetRoles: v }), 'e.g. Technology Risk Manager, Product Manager')}
+                {input(isZh ? '目標職位（逗號分隔）' : 'Target roles (comma separated)', prefs.targetRoles, (v) => setPrefs({ ...prefs, targetRoles: v }), isZh ? '例如：Financial Controller, FP&A Manager' : 'e.g. Financial Controller, FP&A Manager')}
               </div>
               {input(isZh ? '地點' : 'Location', prefs.preferredLocation, (v) => setPrefs({ ...prefs, preferredLocation: v }))}
-              {input(isZh ? '最低月薪（選填）' : 'Minimum monthly salary (optional)', prefs.minSalaryHkd, (v) => setPrefs({ ...prefs, minSalaryHkd: v }), 'HK$60,000')}
-              {input(isZh ? '最少年假日數（選填）' : 'Minimum annual leave days (optional)', prefs.minAnnualLeaveDays, (v) => setPrefs({ ...prefs, minAnnualLeaveDays: v }), '15')}
-              {input(isZh ? '排除職稱（選填）' : 'Exclude titles (optional)', prefs.excludedTitles, (v) => setPrefs({ ...prefs, excludedTitles: v }), 'Engineer, Intern')}
+              {input(isZh ? '最低月薪（選填）' : 'Minimum monthly salary (optional)', prefs.minSalaryHkd, (v) => setPrefs({ ...prefs, minSalaryHkd: v }), '60000', true)}
+              {input(isZh ? '最少年假日數（選填）' : 'Minimum annual leave days (optional)', prefs.minAnnualLeaveDays, (v) => setPrefs({ ...prefs, minAnnualLeaveDays: v }), '15', true)}
+              {input(isZh ? '排除職稱（選填）' : 'Exclude titles (optional)', prefs.excludedTitles, (v) => setPrefs({ ...prefs, excludedTitles: v }), 'Intern, Sales')}
               <div className="sm:col-span-2">
                 {input(isZh ? '排除公司（選填）' : 'Exclude companies (optional)', prefs.excludedCompanies, (v) => setPrefs({ ...prefs, excludedCompanies: v }))}
               </div>
@@ -452,9 +477,9 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
                 className="flex w-full items-center justify-between rounded-xl bg-indigo-600 px-4 py-3.5 text-left text-white shadow-sm hover:bg-indigo-700"
               >
                 <span>
-                  <span className="block text-sm font-semibold">{isZh ? '下一步：搜尋 LinkedIn 職位' : 'Next: find jobs on LinkedIn'}</span>
+                  <span className="block text-sm font-semibold">{isZh ? '下一步：儲存你想申請的職位' : 'Next: save jobs you want to apply for'}</span>
                   <span className="block text-xs text-indigo-100">
-                    {isZh ? '帶回職位並按你的 CV 計算 ATS 分數' : 'Bring jobs back, scored against your CV'}
+                    {isZh ? '貼上 LinkedIn / JobsDB 連結，即看 CV 配對度' : 'Paste a LinkedIn / JobsDB link and see how well your CV fits'}
                   </span>
                 </span>
                 <ArrowRight className="h-5 w-5" />
@@ -462,7 +487,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               <div className="grid gap-2 sm:grid-cols-2">
                 {[
                   { id: 'cv-review' as ModuleId, en: 'Review my CV first', zh: '先審閱我的 CV' },
-                  { id: 'ai' as ModuleId, en: 'Set up daily AI patrol', zh: '設定每日 AI 巡檢' }
+                  { id: 'ai' as ModuleId, en: 'Set up a daily email check', zh: '設定每日郵件檢查' }
                 ].map((a) => (
                   <button
                     key={a.id}
@@ -481,12 +506,12 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3">
+        <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3">
           <button
             type="button"
             disabled={idx === 0}
             onClick={() => go(-1)}
-            className="inline-flex items-center gap-1 text-sm text-slate-600 disabled:opacity-30"
+            className="inline-flex min-h-[44px] items-center gap-1 pr-3 text-sm text-slate-600 disabled:opacity-30"
           >
             <ArrowLeft className="h-4 w-4" />
             {isZh ? '上一步' : 'Back'}
@@ -494,7 +519,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
           {step !== 'done' ? (
             <div className="flex items-center gap-3">
               {step !== 'welcome' && (
-                <button type="button" onClick={() => go(1)} className="text-xs text-slate-500 hover:text-slate-800">
+                <button type="button" onClick={() => go(1)} className="min-h-[44px] px-3 text-sm text-slate-500 hover:text-slate-800">
                   {isZh ? '略過' : 'Skip'}
                 </button>
               )}
@@ -505,7 +530,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
                   if (step === 'prefs') savePrefs();
                   go(1);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-indigo-600 px-5 text-base font-semibold text-white active:scale-[0.97] hover:bg-indigo-700"
               >
                 {step === 'welcome' ? (isZh ? '開始設定' : 'Get started') : isZh ? '下一步' : 'Next'}
                 <ArrowRight className="h-4 w-4" />
@@ -515,7 +540,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
             <button
               type="button"
               onClick={() => finish('overview')}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              className="min-h-[48px] rounded-xl bg-indigo-600 px-5 text-base font-semibold text-white hover:bg-indigo-700"
             >
               {isZh ? '進入儀表板' : 'Open dashboard'}
             </button>

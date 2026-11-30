@@ -3,7 +3,66 @@
 @tailwind utilities;
 
 @layer base {
-  html, body {
+  html,
+  body {
     height: 100%;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    overscroll-behavior-y: none;
+  }
+  button,
+  a,
+  [role='button'],
+  label,
+  select {
+    touch-action: manipulation;
+  }
+  /* iOS Safari zooms into any field smaller than 16px when it gets focus. */
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='file']),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+    /* Apple's minimum comfortable tap size is 44pt. */
+    main button,
+    main a.inline-flex,
+    main select,
+    main input:not([type='checkbox']):not([type='radio']):not([type='file']) {
+      min-height: 44px;
+    }
+    main button:has(> svg:only-child) {
+      min-width: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    main input[type='checkbox'],
+    main input[type='radio'] {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      accent-color: #4f46e5;
+    }
+    /* The header already shows the page name on phones. */
+    main h1:not(.keep-mobile) {
+      display: none;
+    }
+    main button:active {
+      transform: scale(0.97);
+    }
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
   }
 }

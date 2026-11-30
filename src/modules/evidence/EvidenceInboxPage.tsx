@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { BellRing, CheckCircle2, ChevronDown, ClipboardPaste, RefreshCw, Sparkles, Trash2, Undo2, Wand2, X } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { label } from '../../lib/i18n/labels';
+import { toast } from '../../components/Feedback';
 import { EvidenceInboxItem } from '../../types';
 import { canRunInApp, readAiSettings, runAiPrompt } from '../../lib/ai/providers';
 import {
@@ -26,6 +28,7 @@ export const EvidenceInboxPage: React.FC = () => {
     updateEvidenceInboxItem,
     deleteEvidenceInboxItem,
     updateApplication,
+    createInterview,
     pullFromGoogleSheets,
     googleConnection,
     isSyncing,
@@ -40,6 +43,7 @@ export const EvidenceInboxPage: React.FC = () => {
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [addInterview, setAddInterview] = useState(true);
   const aiReady = canRunInApp(readAiSettings());
 
   const toReview = useMemo(
@@ -93,9 +97,33 @@ export const EvidenceInboxPage: React.FC = () => {
       confirmedAt: willApply ? new Date().toISOString() : null
     });
     if (willApply && app) updateApplication(app.id, { status: draft.suggestedStatus });
+    const iv = draft.interview;
+    if (iv && addInterview && app) {
+      createInterview({
+        linkedApplicationId: app.id,
+        company: app.company,
+        jobTitle: app.jobTitle,
+        roundNumber: 1,
+        roundName: 'Interview',
+        interviewType: 'HR Screening',
+        scheduledAt: iv.scheduledAt,
+        locationOrLink: iv.place,
+        status: 'Scheduled'
+      });
+    }
+    toast(
+      iv && addInterview && app
+        ? L(`Saved. Interview added for ${fmtWhen(iv.scheduledAt)}.`, `已儲存，並加入 ${fmtWhen(iv.scheduledAt)} 的面試。`)
+        : willApply
+          ? L(`Saved. ${app?.company} is now ${draft.suggestedStatus}.`, `已儲存，${app?.company} 已改為「${label(draft.suggestedStatus, true)}」。`)
+          : L('Saved to review later.', '已儲存，稍後處理。')
+    );
     setText('');
     setDraft(null);
   };
+
+  const fmtWhen = (local: string) =>
+    new Date(local).toLocaleString(isZh ? 'zh-HK' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   const applyItem = (item: EvidenceInboxItem) => {
     const app = appById(item.matchedApplicationId);
@@ -134,71 +162,7 @@ export const EvidenceInboxPage: React.FC = () => {
         </span>
       </div>
 
-      {/* 1. Automatic */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
-              <BellRing className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">{L('Automatic: your AI patrol finds them', '自動：由你的 AI 巡檢收集')}</h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
-                {googleConnection.spreadsheetId
-                  ? L(
-                      'Your daily AI patrol reads your job emails and portals and adds rows to the "Updates" tab of your Google Sheet. Career OS checks that tab when you open it and every 10 minutes.',
-                      '你的每日 AI 巡檢會讀取求職郵件及平台，把動態寫入 Google Sheet 的「Updates」分頁。Career OS 開啟時及每 10 分鐘會自動檢查。'
-                    )
-                  : L('Connect Google first, so your AI patrol has a Sheet to write updates into.', '請先連接 Google，AI 巡檢才有 Sheet 可寫入動態。')}
-              </p>
-              {googleConnection.lastSyncAt && (
-                <p className="mt-1 text-[11px] text-slate-400">
-                  {L('Last checked', '上次檢查')}: {new Date(googleConnection.lastSyncAt).toLocaleString(isZh ? 'zh-HK' : 'en-GB')}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {googleConnection.spreadsheetId ? (
-              <button
-                type="button"
-                onClick={() => void pullFromGoogleSheets()}
-                disabled={isSyncing}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                {L('Check now', '立即檢查')}
-              </button>
-            ) : (
-              <button type="button" onClick={() => openModule('integrations')} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white">
-                {L('Connect Google', '連接 Google')}
-              </button>
-            )}
-            <button type="button" onClick={() => openModule('ai')} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
-              {L('Set up AI patrol', '設定 AI 巡檢')}
-            </button>
-          </div>
-        </div>
-        <label className="mt-3 flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={autoApply}
-            onChange={(e) => {
-              setAutoApply(e.target.checked);
-              saveAutoApplyUpdates(e.target.checked);
-            }}
-          />
-          <span>
-            {L(
-              'When an update clearly matches one application, change its status automatically (you can undo it below).',
-              '當動態明確對應某個申請時，自動更新其狀態（可在下方復原）。'
-            )}
-          </span>
-        </label>
-      </section>
-
-      {/* 2. Paste a message */}
+      {/* 1. Paste a message */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <ClipboardPaste className="h-4 w-4 text-indigo-600" />
@@ -224,7 +188,7 @@ export const EvidenceInboxPage: React.FC = () => {
             type="button"
             onClick={() => void readMessage()}
             disabled={!text.trim() || reading}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
           >
             {aiReady ? <Sparkles className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
             {reading ? L('Reading…', '讀取中…') : L('Read it', '讀取')}
@@ -235,7 +199,7 @@ export const EvidenceInboxPage: React.FC = () => {
               onClick={() =>
                 setDraft({ source: 'Email', sender: '', subject: '', company: '', role: '', suggestedStatus: '', why: L('entered by hand', '手動輸入') })
               }
-              className="text-xs font-medium text-slate-500 underline-offset-2 hover:underline"
+              className="min-h-[44px] px-2 text-xs font-medium text-slate-500 underline underline-offset-2"
             >
               {L('or fill it in by hand', '或手動填寫')}
             </button>
@@ -246,31 +210,40 @@ export const EvidenceInboxPage: React.FC = () => {
         {draft && (
           <div className="mt-3 space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
             <p className="text-[11px] text-indigo-800">{draft.why}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
+            {draft.interview && (
+              <label className="flex min-h-[44px] items-center gap-3 rounded-lg bg-white px-3 py-2 text-sm text-slate-800">
+                <input type="checkbox" className="h-5 w-5 shrink-0 accent-indigo-600" checked={addInterview} onChange={(e) => setAddInterview(e.target.checked)} />
+                <span>
+                  {L('Also add interview', '同時加入面試')}: <b>{fmtWhen(draft.interview.scheduledAt)}</b>
+                  {draft.interview.place ? ` · ${draft.interview.place}` : ''}
+                </span>
+              </label>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 [&>*]:w-full [&>*]:min-w-0">
               <select
                 value={draft.matchedApplicationId ?? ''}
                 onChange={(e) => {
                   const a = appById(e.target.value);
                   setDraft({ ...draft, matchedApplicationId: a?.id, company: a?.company ?? draft.company, role: a?.jobTitle ?? draft.role });
                 }}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               >
                 <option value="">{L('— Which application? —', '— 對應哪個申請？—')}</option>
                 {activeApplications.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.company} · {a.jobTitle} ({a.status})
+                    {a.company} · {a.jobTitle.length > 28 ? a.jobTitle.slice(0, 28) + '…' : a.jobTitle} ({label(a.status, isZh)})
                   </option>
                 ))}
               </select>
               <select
                 value={draft.suggestedStatus}
                 onChange={(e) => setDraft({ ...draft, suggestedStatus: e.target.value })}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               >
                 <option value="">{L('— New status (optional) —', '— 新狀態（選填）—')}</option>
                 {data.settings.applicationStatuses.map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {label(st, isZh)}
                   </option>
                 ))}
               </select>
@@ -278,28 +251,28 @@ export const EvidenceInboxPage: React.FC = () => {
                 value={draft.company}
                 onChange={(e) => setDraft({ ...draft, company: e.target.value })}
                 placeholder={L('Company', '公司')}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               />
               <input
                 value={draft.sender}
                 onChange={(e) => setDraft({ ...draft, sender: e.target.value })}
                 placeholder={L('From (recruiter / company)', '寄件人（獵頭 / 公司）')}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               />
               <input
                 value={draft.subject}
                 onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
                 placeholder={L('Subject', '主旨')}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               />
               <select
                 value={draft.source}
                 onChange={(e) => setDraft({ ...draft, source: e.target.value as ExtractedUpdate['source'] })}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               >
                 {SOURCES.filter((x) => x !== 'AI Patrol').map((x) => (
                   <option key={x} value={x}>
-                    {x}
+                    {label(x, isZh)}
                   </option>
                 ))}
               </select>
@@ -312,7 +285,7 @@ export const EvidenceInboxPage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {L(`Save and set status to ${draft.suggestedStatus}`, `儲存並把狀態改為 ${draft.suggestedStatus}`)}
+                  {L(`Save and set status to ${draft.suggestedStatus}`, `儲存並改為「${label(draft.suggestedStatus, true)}」`)}
                 </button>
               )}
               <button
@@ -330,12 +303,82 @@ export const EvidenceInboxPage: React.FC = () => {
         )}
       </section>
 
+      {/* 2. Automatic */}
+      <details className="group rounded-xl border border-slate-200 bg-white shadow-sm" open={!!googleConnection.spreadsheetId}>
+        <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-slate-900">
+          <span className="flex items-center gap-2"><BellRing className="h-4 w-4 text-emerald-600" />{L('Check my Gmail automatically', '自動檢查我的 Gmail')}</span>
+          <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+        </summary>
+        <div className="px-4 pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
+              <BellRing className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">{L('Your own AI checks for you each day', '由你自己的 AI 每日幫你檢查')}</h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                {googleConnection.spreadsheetId
+                  ? L(
+                      'Once a day, your own ChatGPT or Claude reads your job emails and writes new updates into your Google Sheet. Career OS picks them up when you open it.',
+                      '你自己的 ChatGPT 或 Claude 每日讀一次求職郵件，把新動態寫入你的 Google Sheet。打開 Career OS 時會自動載入。'
+                    )
+                  : L('Connect Google first, so your AI has a Sheet to write updates into. Until then, just paste messages above.', '請先連接 Google，你的 AI 才有地方寫入動態。在此之前，直接在上面貼上訊息即可。')}
+              </p>
+              {googleConnection.lastSyncAt && (
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {L('Last checked', '上次檢查')}: {new Date(googleConnection.lastSyncAt).toLocaleString(isZh ? 'zh-HK' : 'en-GB')}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {googleConnection.spreadsheetId ? (
+              <button
+                type="button"
+                onClick={() => void pullFromGoogleSheets()}
+                disabled={isSyncing}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                {L('Check now', '立即檢查')}
+              </button>
+            ) : (
+              <button type="button" onClick={() => openModule('integrations')} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white">
+                {L('Connect Google', '連接 Google')}
+              </button>
+            )}
+            <button type="button" onClick={() => openModule('ai')} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              {L('Set up daily check', '設定每日檢查')}
+            </button>
+          </div>
+        </div>
+        <label className="mt-3 flex min-h-[44px] items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <input
+            type="checkbox"
+            className="h-5 w-5 shrink-0 accent-indigo-600"
+            checked={autoApply}
+            onChange={(e) => {
+              setAutoApply(e.target.checked);
+              saveAutoApplyUpdates(e.target.checked);
+            }}
+          />
+          <span>
+            {L(
+              'When an update clearly matches one application, change its status automatically (you can undo it below).',
+              '當動態明確對應某個申請時，自動更新其狀態（可在下方復原）。'
+            )}
+          </span>
+        </label>
+      </div>
+      </details>
+
       {/* 3. To review */}
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-slate-900">{L('To review', '待處理')}</h2>
         {toReview.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-            {L('Nothing to review. New updates from your AI patrol will show up here.', '沒有待處理動態。AI 巡檢找到的新動態會顯示在這裏。')}
+            {L('Nothing to review. Paste a recruiter message above and it will show up here.', '沒有待處理動態。在上面貼上獵頭訊息，就會出現在這裏。')}
           </div>
         ) : (
           toReview.map((item) => {
@@ -352,11 +395,11 @@ export const EvidenceInboxPage: React.FC = () => {
                 {item.rawExcerpt && item.rawExcerpt !== item.subjectOrTitle && (
                   <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-xs text-slate-600">{item.rawExcerpt}</p>
                 )}
-                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center [&>*]:min-w-0">
                   <select
                     value={item.matchedApplicationId ?? ''}
                     onChange={(e) => updateEvidenceInboxItem(item.id, { matchedApplicationId: e.target.value || undefined, status: e.target.value ? 'Matched' : 'Unreviewed' })}
-                    className="max-w-[16rem] rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                    className="col-span-2 min-h-[44px] w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs sm:w-auto sm:max-w-[16rem]"
                   >
                     <option value="">{L('— Which application? —', '— 對應哪個申請？—')}</option>
                     {activeApplications.map((a) => (
@@ -368,29 +411,29 @@ export const EvidenceInboxPage: React.FC = () => {
                   <select
                     value={item.suggestedStatus ?? ''}
                     onChange={(e) => updateEvidenceInboxItem(item.id, { suggestedStatus: e.target.value || undefined })}
-                    className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                    className="col-span-2 min-h-[44px] w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs sm:w-auto"
                   >
                     <option value="">{L('— Status —', '— 狀態 —')}</option>
                     {data.settings.applicationStatuses.map((st) => (
                       <option key={st} value={st}>
-                        {st}
+                        {label(st, isZh)}
                       </option>
                     ))}
                   </select>
                   <button
                     type="button"
                     onClick={() => applyItem(item)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     {app && item.suggestedStatus && item.suggestedStatus !== app.status
-                      ? L(`Update to ${item.suggestedStatus}`, `更新為 ${item.suggestedStatus}`)
+                      ? L(`Update to ${item.suggestedStatus}`, `更新為「${label(item.suggestedStatus, true)}」`)
                       : L('Done', '完成')}
                   </button>
                   <button
                     type="button"
                     onClick={() => updateEvidenceInboxItem(item.id, { status: 'Dismissed' })}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+                    className="min-h-[44px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
                   >
                     {L('Not relevant', '不相關')}
                   </button>
@@ -404,7 +447,7 @@ export const EvidenceInboxPage: React.FC = () => {
       {/* 4. Done */}
       {done.length > 0 && (
         <section>
-          <button type="button" onClick={() => setShowDone((v) => !v)} className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+          <button type="button" onClick={() => setShowDone((v) => !v)} className="flex min-h-[44px] items-center gap-1 text-sm font-semibold text-slate-500">
             <ChevronDown className={`h-3.5 w-3.5 transition ${showDone ? 'rotate-180' : ''}`} />
             {L(`Handled (${done.length})`, `已處理（${done.length}）`)}
           </button>
@@ -418,18 +461,18 @@ export const EvidenceInboxPage: React.FC = () => {
                     <span className="font-medium text-slate-800">{item.subjectOrTitle}</span>
                     {app && item.previousStatus && (
                       <span className="text-slate-500">
-                        {app.company}: {item.previousStatus} → {item.suggestedStatus}
+                        {app.company}: {label(item.previousStatus, isZh)} → {label(item.suggestedStatus, isZh)}
                         {item.autoApplied ? ` · ${L('automatic', '自動')}` : ''}
                       </span>
                     )}
                     {item.status === 'Dismissed' && <span className="text-slate-400">{L('not relevant', '不相關')}</span>}
-                    <span className="ml-auto flex gap-1">
+                    <span className="ml-auto flex gap-3">
                       {item.status === 'Confirmed' && item.previousStatus && (
-                        <button type="button" onClick={() => undoItem(item)} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-500 hover:bg-slate-100">
+                        <button type="button" onClick={() => undoItem(item)} className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 font-medium text-indigo-600 hover:bg-slate-100">
                           <Undo2 className="h-3 w-3" /> {L('Undo', '復原')}
                         </button>
                       )}
-                      <button type="button" onClick={() => deleteEvidenceInboxItem(item.id)} className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+                      <button type="button" aria-label={L('Delete', '刪除')} onClick={() => deleteEvidenceInboxItem(item.id)} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </span>

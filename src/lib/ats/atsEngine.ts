@@ -89,6 +89,7 @@ export function parseCustomAtsTerms(input: string | undefined): CuratedTerm[] {
 }
 
 const STOP_WORDS = new Set([
+  'big', 'firm', 'firms', 'team', 'teams', 'company', 'role', 'roles', 'years', 'year', 'monthly', 'led', 'managed', 'present', 'senior', 'associate', 'clients', 'client', 'summary', 'experience', 'education', 'professional', 'partnered',
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'have', 'been', 'will', 'your', 'into',
   'over', 'under', 'across', 'through', 'about', 'using', 'based', 'including', 'within',
   'between', 'their', 'they', 'them', 'were', 'which', 'where', 'when', 'while', 'such',
@@ -295,15 +296,26 @@ export function extractTop20AtsKeywords(cvText: string, customTerms?: string): A
   for (const item of [...parseCustomAtsTerms(customTerms), ...ALL_CURATED_TERMS]) {
     const candidates = [item.term.toLowerCase(), ...item.aliases];
     let hits = 0;
+    let termHits = 0;
+    let bestAlias: { text: string; n: number } | null = null;
     for (const c of candidates) {
       const re = new RegExp(`(?<![a-z0-9])${escapeRegex(c)}(?![a-z0-9])`, 'gi');
       const matches = lower.match(re);
-      if (matches) hits += matches.length;
+      if (!matches) continue;
+      hits += matches.length;
+      if (c === item.term.toLowerCase()) termHits = matches.length;
+      else if (!bestAlias || matches.length > bestAlias.n) {
+        // Show the word as the CV actually writes it, not a related term the CV never uses.
+        const at = lower.search(re);
+        bestAlias = { text: normalized.slice(at, at + c.length), n: matches.length };
+      }
     }
-    if (hits > 0 && !seen.has(item.term.toLowerCase())) {
+    const shown = termHits > 0 || !bestAlias ? item.term : bestAlias.text.replace(/^\w/, (ch) => ch.toUpperCase());
+    if (hits > 0 && !seen.has(item.term.toLowerCase()) && !seen.has(shown.toLowerCase())) {
       seen.add(item.term.toLowerCase());
+      seen.add(shown.toLowerCase());
       results.push({
-        term: item.term,
+        term: shown,
         category: item.category,
         score: item.weight * 10 + Math.min(hits * 3, 15),
         selected: true
@@ -313,10 +325,26 @@ export function extractTop20AtsKeywords(cvText: string, customTerms?: string): A
 
   // 2. Fill remaining slots up to 20 with high-frequency multi-word / domain tokens from CV
   if (results.length < 20) {
-    const words = normalized
+    // Never suggest the person's name, contact details or e-mail words as keywords.
+    const header = normalized.split('\n').filter((l) => l.trim()).slice(0, 3).join(' ');
+    const excluded = new Set(
+      `${header} ${(normalized.match(/\S+@\S+|https?:\/\/\S+/g) ?? []).join(' ')} example gmail yahoo outlook hotmail com hk`
+        .toLowerCase()
+        .split(/[^a-z0-9\u4e00-\u9fff]+/)
+        .filter(Boolean)
+    );
+    const body = normalized
+      .split('\n')
+      .filter((l) => l.trim())
+      .slice(3)
+      .join('\n')
+      .replace(/\S+@\S+|https?:\/\/\S+/g, ' ');
+    const words = body
       .replace(/[^a-zA-Z0-9\u4e00-\u9fff+\-/& ]/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length >= 3 && w.length <= 28);
+      .filter(Boolean)
+      // Keep short tokens as separators so "Big 4 firm" never becomes the phrase "Big firm".
+      .map((w) => (w.length >= 3 && w.length <= 28 ? w : '§'));
 
     const freq = new Map<string, { display: string; count: number }>();
 
@@ -326,7 +354,7 @@ export function extractTop20AtsKeywords(cvText: string, customTerms?: string): A
       const w2 = words[i + 1];
       const l1 = w1.toLowerCase();
       const l2 = w2.toLowerCase();
-      if (STOP_WORDS.has(l1) || STOP_WORDS.has(l2)) continue;
+      if (l1 === '§' || l2 === '§' || STOP_WORDS.has(l1) || STOP_WORDS.has(l2) || excluded.has(l1) || excluded.has(l2)) continue;
       if (/^\d+$/.test(l1) || /^\d+$/.test(l2)) continue;
       const phrase = `${w1} ${w2}`;
       const key = phrase.toLowerCase();
@@ -339,7 +367,7 @@ export function extractTop20AtsKeywords(cvText: string, customTerms?: string): A
     // Also collect meaningful unigrams
     for (const w of words) {
       const key = w.toLowerCase();
-      if (STOP_WORDS.has(key) || /^\d+$/.test(key) || seen.has(key)) continue;
+      if (key === '§' || STOP_WORDS.has(key) || excluded.has(key) || /^\d+$/.test(key) || seen.has(key)) continue;
       const existing = freq.get(key);
       if (existing) existing.count += 1;
       else freq.set(key, { display: w, count: 1 });
@@ -352,12 +380,17 @@ export function extractTop20AtsKeywords(cvText: string, customTerms?: string): A
     for (const [key, val] of sortedExtras) {
       if (results.length >= 20) break;
       if (seen.has(key)) continue;
+      // Skip a single word already covered by a chosen phrase (e.g. "firm" after "Big firm"), and vice versa.
+      const parts = key.split(' ');
+      if (Array.from(seen).some((s) => (parts.length === 1 && s.split(' ').includes(key)) || (parts.length > 1 && parts.every((p) => seen.has(p))))) continue;
       seen.add(key);
+      const acronym = /^[A-Z][A-Z0-9&]{1,7}$/.test(val.display);
       results.push({
-        term: val.display,
+        term: acronym ? val.display : val.display.replace(/^\w/, (ch) => ch.toUpperCase()),
         category: 'general',
-        score: Math.min(60, 25 + val.count * 5),
-        selected: results.length < 8
+        score: Math.min(60, 25 + val.count * 5 + (acronym ? 10 : 0)),
+        // Professional acronyms (HKFRS, SOX, HKICPA…) are usually what recruiters search for.
+        selected: results.length < 8 || acronym
       });
     }
   }

@@ -249,6 +249,8 @@ export interface CvReview {
   provider: string;
   model?: string;
   targetRoles: string;
+  /** The job this review was for, e.g. "Financial Controller @ Swire". */
+  jobLabel?: string;
   output: string;
   driveFileId?: string;
   driveUrl?: string;

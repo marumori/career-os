@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from '../../components/Feedback';
 import { ClipboardList, Download, ExternalLink, FilePlus2, Loader2, Play, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { CvReview, ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -15,7 +16,9 @@ import {
 import { deleteCvReview, readCvReviews, saveCvReview, updateCvReview } from '../../lib/storage/cvReviews';
 import { readGoogleConnection } from '../../lib/google/oauth';
 import { uploadCvFileToDrive } from '../../lib/google/driveSync';
-import { JobDescriptionInput } from './JobDescriptionInput';
+import { hasReviewDraft, JobDescriptionInput } from './JobDescriptionInput';
+
+const ANSWER_KEY = 'career_os_v5_review_answer_draft';
 
 export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ onNavigate }) => {
   const { data, activeCvVersions, primaryCv, addCvFromFile, activeOpportunities } = useWorkspace();
@@ -26,7 +29,27 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
   const reviewable = useMemo(() => activeCvVersions.filter((c) => c.markdown && c.markdown.trim()), [activeCvVersions]);
   const [cvId, setCvId] = useState<string>(primaryCv?.markdown ? primaryCv.id : reviewable[0]?.id ?? '');
   const [jd, setJd] = useState('');
-  const [pasted, setPasted] = useState('');
+  const [pasted, setPastedRaw] = useState(() => {
+    try {
+      return localStorage.getItem(ANSWER_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const setPasted = (v: string) => {
+    setPastedRaw(v);
+    try {
+      if (v) localStorage.setItem(ANSWER_KEY, v.slice(0, 60000));
+      else localStorage.removeItem(ANSWER_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+  useEffect(() => {
+    if (pasted || hasReviewDraft()) toast(isZh ? '已還原你剛才的內容' : 'Restored what you had entered');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const savedRef = useRef<HTMLDivElement | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -38,8 +61,13 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
   }, [cvId, reviewable]);
 
   const cv = reviewable.find((c) => c.id === cvId) ?? null;
+  const jdTitle = useMemo(() => {
+    const first = jd.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+    if (!first || first.length > 90 || /^job link:/i.test(first)) return '';
+    return first.replace(/^(job title|title|職位)[:：]\s*/i, '');
+  }, [jd]);
   const prompt = cv
-    ? buildCvReviewPrompt({ cv, profile: data.careerProfile, jobDescription: jd, language: data.settings.language })
+    ? buildCvReviewPrompt({ cv, profile: data.careerProfile, jobDescription: jd, language: data.settings.language, targetTitle: jdTitle })
     : '';
   const fullPromptForChat = `${CV_REVIEW_SYSTEM}\n\n${prompt}`;
   const openReview = reviews.find((r) => r.id === openReviewId) ?? null;
@@ -51,7 +79,8 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
       cvLabel: cv.label,
       provider,
       model,
-      targetRoles: data.careerProfile.targetRoles,
+      targetRoles: jdTitle || data.careerProfile.targetRoles,
+      jobLabel: jdTitle || undefined,
       output
     });
     if (readGoogleConnection().connected) {
@@ -68,11 +97,12 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     const list = readCvReviews();
     setReviews(list);
     setOpenReviewId(review.id);
-    setNotice(
+    toast(
       isZh
-        ? `已保存審閱結果${review.driveUrl ? '（本機及你的 Google Drive）' : '（本機）'}。`
-        : `Review saved${review.driveUrl ? ' on this device and in your Google Drive' : ' on this device'}.`
+        ? `已保存審閱結果${review.driveUrl ? '（本機及你的 Google Drive）' : '（此裝置）'}`
+        : `Review saved${review.driveUrl ? ' on this device and in your Google Drive' : ' on this device'}`
     );
+    window.setTimeout(() => savedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   };
 
   const handleRun = async () => {
@@ -120,10 +150,10 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">{isZh ? 'CV 審閱（HRBP + Hiring Manager）' : 'CV Review (HRBP + Hiring Manager)'}</h1>
+          <h1 className="text-xl font-bold text-slate-900">{isZh ? 'CV 審閱' : 'CV Review'}</h1>
           <p className="text-sm text-slate-500">
             {isZh
-              ? '適用於任何一份 CV：20 個合適職銜、ATS 關鍵字、十秒扣分項、逐步修改、工具技能差距，以及改寫後的一頁 CV。'
+              ? '由 HR 及招聘經理角度看你的 CV：合適職銜、關鍵字、扣分位、逐步修改，以及改寫好的一頁 CV。'
               : 'Works on any CV version: 20 matching job titles, ATS keywords, 10-second red flags, step-by-step fixes, tools & skills gap, and a rewritten one-page CV.'}
           </p>
         </div>
@@ -165,18 +195,16 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
                 ))}
               </select>
               <span className="mt-1 block text-[11px] font-normal text-slate-500">
-                {isZh
-                  ? `目標方向：${data.careerProfile.targetRoles || '（未設定，AI 會由 CV 推斷）'}`
-                  : `Target roles: ${data.careerProfile.targetRoles || '(not set, the AI will infer from the CV)'}`}
+                {jdTitle
+                  ? isZh
+                    ? `目標職位：${jdTitle}`
+                    : `Target job: ${jdTitle}`
+                  : isZh
+                    ? `目標方向：${data.careerProfile.targetRoles || '（未設定，AI 會由 CV 推斷）'}`
+                    : `Target roles: ${data.careerProfile.targetRoles || '(not set, the AI will infer from the CV)'}`}
               </span>
             </label>
             <JobDescriptionInput isZh={isZh} jobs={activeOpportunities} inApp={inApp} onChange={setJd} />
-          </div>
-
-          <div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-            {isZh
-              ? `約 ${Math.round(fullPromptForChat.length / 4).toLocaleString()} tokens（CV 以 Markdown 傳送，比 PDF 省 token）。`
-              : `About ${Math.round(fullPromptForChat.length / 4).toLocaleString()} tokens (the CV is sent as Markdown, much cheaper than a PDF).`}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -201,7 +229,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
             ) : null}
             <CopyButton
               text={fullPromptForChat}
-              label={isZh ? '複製審閱 Prompt' : 'Copy review prompt'}
+              label={isZh ? '複製問題，貼到 ChatGPT' : 'Copy the question for ChatGPT'}
               copiedLabel={isZh ? '已複製' : 'Copied'}
             />
             {assistantUrl && (
@@ -227,7 +255,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           {!inApp && (
             <div className="mt-4">
               <label className="block text-xs font-medium text-slate-700">
-                {isZh ? '把 AI 的回覆貼在這裡保存' : 'Paste your AI\'s answer here to save it'}
+                {isZh ? '把 ChatGPT 的回覆貼在這裡保存' : 'Paste ChatGPT\'s answer here to save it'}
                 <textarea
                   value={pasted}
                   onChange={(e) => setPasted(e.target.value)}
@@ -250,7 +278,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
       )}
 
       {reviews.length > 0 && (
-        <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
+        <div ref={savedRef} className="grid scroll-mt-20 gap-4 lg:grid-cols-[240px_1fr]">
           <div className="space-y-1.5">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{isZh ? '審閱紀錄' : 'Past reviews'}</div>
             {reviews.map((r) => (
@@ -264,10 +292,11 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
               >
                 <div className="flex items-center gap-1.5 font-medium text-slate-800">
                   <ClipboardList className="h-3.5 w-3.5 text-indigo-500" />
-                  <span className="truncate">{r.cvLabel}</span>
+                  <span className="truncate">{r.jobLabel || r.cvLabel}</span>
                 </div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
-                  {new Date(r.createdAt).toLocaleString()} · {r.provider === 'manual' ? r.model ?? 'manual' : r.model}
+                  {isZh ? `${r.createdAt.slice(0, 10)} 審閱` : `Reviewed ${r.createdAt.slice(0, 10)}`}
+                  {r.jobLabel ? ` · ${r.cvLabel}` : ''}
                 </div>
               </button>
             ))}

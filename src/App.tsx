@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ModuleId } from './types';
 import { WorkspaceProvider } from './hooks/useWorkspace';
 import { Layout } from './components/Layout';
@@ -19,8 +19,28 @@ import { AiPage } from './modules/ai/AiPage';
 import { isOnboarded, SetupWizard } from './modules/onboarding/SetupWizard';
 import { useWorkspace } from './hooks/useWorkspace';
 
+const MODULES: ModuleId[] = [
+  'overview', 'opportunities', 'applications', 'actions', 'interviews', 'contacts', 'career',
+  'cv-review', 'ai', 'insights', 'evidence', 'integrations', 'sync-audit', 'settings'
+];
+
+function readRoute(): ModuleId | null {
+  const m = /^#\/([a-z-]+)$/.exec(window.location.hash)?.[1] as ModuleId | undefined;
+  return m && MODULES.includes(m) ? m : null;
+}
+
 const AppShell: React.FC = () => {
-  const [activeModule, setActiveModule] = useState<ModuleId>('overview');
+  // The current page lives in the URL (#/cv-review), so when iOS reloads the tab
+  // after the user switches to ChatGPT and back, they land where they were.
+  const [activeModule, setActiveModuleState] = useState<ModuleId>(() => readRoute() ?? 'overview');
+  const setActiveModule = useCallback((m: ModuleId) => {
+    setActiveModuleState(m);
+    try {
+      if (window.location.hash !== `#/${m}`) window.history.replaceState(null, '', m === 'overview' ? '/' : `#/${m}`);
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const { data, refreshState } = useWorkspace();
   const [showSetup, setShowSetup] = useState(false);
 
@@ -40,13 +60,19 @@ const AppShell: React.FC = () => {
         window.scrollTo({ top: 0 });
       }
     };
+    const onHash = () => {
+      const r = readRoute();
+      if (r) setActiveModuleState(r);
+    };
     window.addEventListener('career-os:open-setup', open);
     window.addEventListener('career-os:navigate', nav);
+    window.addEventListener('hashchange', onHash);
     return () => {
       window.removeEventListener('career-os:open-setup', open);
       window.removeEventListener('career-os:navigate', nav);
+      window.removeEventListener('hashchange', onHash);
     };
-  }, []);
+  }, [setActiveModule]);
 
   const renderModule = () => {
     switch (activeModule) {

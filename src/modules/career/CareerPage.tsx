@@ -13,7 +13,8 @@ import {
   Sparkles,
   Star,
   Trash2,
-  Upload
+  Upload,
+  FileUp,
 } from 'lucide-react';
 import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -166,21 +167,6 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         )}
       </div>
 
-      {syncNotice && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>{syncNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={clearSyncNotice}
-            className="text-xs font-medium text-emerald-700 hover:underline"
-          >
-            {isZh ? '關閉' : 'Dismiss'}
-          </button>
-        </div>
-      )}
 
       {/* Default CV ATS Top 20 Keywords Hero Panel */}
       <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
@@ -302,36 +288,40 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                {isZh ? '上傳新 CV（PDF / DOCX / MD）' : 'Upload a New CV (PDF / DOCX / MD)'}
+                {isZh ? '上傳 CV' : 'Upload your CV'}
               </h2>
               <p className="text-xs text-slate-500">
                 {isZh
-                  ? '在你的瀏覽器內轉成 Markdown（.md）保存，已連接 Google 時同時存到你的 Drive，並自動完成 ATS 20 詞分析。原檔不會上傳到本站。'
+                  ? 'CV 只在你的裝置內讀取（已連接 Google 時亦存一份到你的 Drive），並自動找出 20 個關鍵字。不會上傳到我們的伺服器。'
                   : 'Converted to Markdown (.md) in your browser, saved on this device (and your Drive if connected), then scanned for the Top 20 ATS keywords. The file never goes to this site\'s server.'}
               </p>
             </div>
           </div>
 
           <div className="mt-4 space-y-3">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.docx,.md,.markdown,.txt"
-              disabled={isSyncing}
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                setSelectedFile(f);
-                if (f && !uploadLabel) setUploadLabel(f.name.replace(/\.[^.]+$/, ''));
-              }}
-              className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-600 file:px-3 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-indigo-700 disabled:opacity-50"
-            />
+            <label className="flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-3 text-sm font-semibold text-indigo-700 active:bg-indigo-100">
+              <FileUp className="h-5 w-5" />
+              <span className="truncate">{selectedFile ? selectedFile.name : isZh ? '選擇 CV 檔案（PDF / Word）' : 'Choose your CV (PDF / Word)'}</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.md,.markdown,.txt"
+                disabled={isSyncing}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setSelectedFile(f);
+                  if (f && !uploadLabel) setUploadLabel(f.name.replace(/\.[^.]+$/, ''));
+                }}
+                className="sr-only"
+              />
+            </label>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 type="text"
                 value={uploadLabel}
                 onChange={(e) => setUploadLabel(e.target.value)}
                 disabled={isSyncing}
-                placeholder={isZh ? '版本名稱（例：Tech Risk v2）' : 'Version label (e.g. Tech Risk v2)'}
+                placeholder={isZh ? '版本名稱（例：FP&A 版）' : 'Version name (e.g. FP&A version)'}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
               />
               <input

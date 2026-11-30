@@ -23,6 +23,7 @@ import {
 import { ModuleId } from '../types';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { LocalWorkspaceBanner } from './LocalWorkspaceBanner';
+import { FeedbackHost } from './Feedback';
 import { ErrorBanner } from './StateViews';
 
 interface LayoutProps {
@@ -226,11 +227,11 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold text-slate-900 md:hidden">{t.appName}</span>
-            <span className="hidden text-sm font-semibold text-slate-800 md:inline">
+      <div className="flex min-w-0 flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">
+        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+          <div className="flex h-12 items-center justify-between px-4 md:h-14">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-[17px] font-semibold text-slate-900 md:text-sm">
               {t.modules[activeModule]}
             </span>
           </div>
@@ -238,22 +239,24 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={toggleLanguage}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              aria-label="Language"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-xs font-medium text-slate-600 hover:bg-slate-100"
             >
-              <Globe className="h-3.5 w-3.5 text-slate-500" />
-              <span>{data.settings.language === 'zh-HK' ? '繁體中文' : 'EN'}</span>
+              <Globe className="h-4 w-4 text-slate-500" />
+              <span>{data.settings.language === 'zh-HK' ? 'EN' : '中文'}</span>
             </button>
+          </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
-          <LocalWorkspaceBanner />
+        <main key={activeModule} className="mx-auto w-full max-w-6xl flex-1 animate-[pageIn_.18s_ease-out] px-4 pb-6 pt-4 sm:p-6">
+          {activeModule === 'overview' && <LocalWorkspaceBanner />}
           {errorMessage && <ErrorBanner message={errorMessage} onRetry={refresh} />}
           {children}
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-slate-200 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] items-start justify-around border-t border-slate-200/80 bg-white/90 px-1 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur-xl md:hidden">
         {(
           [
             { id: 'overview', label: t.modules.overview },
@@ -272,7 +275,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 setMoreOpen(false);
                 onSelectModule(item.id);
               }}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium ${
+              className={`relative flex h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors active:scale-95 ${
                 isActive ? 'text-indigo-600' : 'text-slate-500'
               }`}
             >
@@ -290,7 +293,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <button
           type="button"
           onClick={() => setMoreOpen((o) => !o)}
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium ${
+          className={`flex h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium active:scale-95 ${
             moreOpen || MORE_MODULES.includes(activeModule) ? 'text-indigo-600' : 'text-slate-500'
           }`}
         >
@@ -300,14 +303,16 @@ export const Layout: React.FC<LayoutProps> = ({
       </nav>
 
       {moreOpen && (
-        <div className="fixed inset-0 z-40 flex flex-col justify-end bg-slate-900/40 md:hidden">
-          <div className="rounded-t-2xl bg-white p-4 pb-8 shadow-xl">
+        <div className="fixed inset-0 z-40 flex animate-[fadeIn_.15s_ease-out] flex-col justify-end bg-slate-900/40 md:hidden" onClick={() => setMoreOpen(false)}>
+          <div className="animate-[sheetUp_.22s_ease-out] rounded-t-3xl bg-white p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200" />
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">{t.mobileMore}</span>
               <button
                 type="button"
                 onClick={() => setMoreOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                aria-label="Close"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -324,7 +329,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       onSelectModule(id);
                       setMoreOpen(false);
                     }}
-                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-3 text-left text-sm font-medium ${
+                    className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-sm font-medium active:scale-[.98] ${
                       isActive
                         ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
                         : 'border-slate-200 bg-white text-slate-700'
@@ -339,6 +344,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
       )}
+      <FeedbackHost />
     </div>
   );
 };

@@ -20,10 +20,12 @@ export interface CvReviewInput {
   /** Optional JD the user wants the CV matched against. */
   jobDescription?: string;
   language: 'zh-HK' | 'en';
+  /** Title of the job being targeted (from the JD); wins over profile target roles. */
+  targetTitle?: string;
 }
 
-export function buildCvReviewPrompt({ cv, profile, jobDescription, language }: CvReviewInput): string {
-  const targets = [profile.targetRoles, cv.targetFocus].filter(Boolean).join(' / ') || '（由 CV 推斷 / infer from CV）';
+export function buildCvReviewPrompt({ cv, profile, jobDescription, language, targetTitle }: CvReviewInput): string {
+  const targets = [targetTitle || profile.targetRoles, targetTitle ? '' : cv.targetFocus].filter(Boolean).join(' / ') || '（由 CV 推斷 / infer from CV）';
   const gates = profile.patrolGates;
   const outLang = language === 'zh-HK' ? '以繁體中文（香港）說明，CV 正文用英文。' : 'Explain in English; keep the CV itself in English.';
 

@@ -12,6 +12,21 @@ export const REVIEW_JOB_KEY = 'career_os_v5_review_job';
  * a link (your AI chat opens it), or a PDF / Word / text file.
  * Everything is read in the browser; nothing goes to the Career OS server.
  */
+const DRAFT_KEY = 'career_os_v5_review_jd_draft';
+type Draft = { mode: Mode; jobId: string; text: string; url: string };
+function readDraft(): Draft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+export function hasReviewDraft(): boolean {
+  const d = readDraft();
+  return Boolean(d && (d.text.trim() || d.url.trim()));
+}
+
 export const JobDescriptionInput: React.FC<{
   isZh: boolean;
   jobs: Opportunity[];
@@ -20,9 +35,11 @@ export const JobDescriptionInput: React.FC<{
 }> = ({ isZh, jobs, inApp, onChange }) => {
   const L = (en: string, zh: string) => (isZh ? zh : en);
   const withJd = useMemo(() => jobs.filter((j) => !j.deletedAt), [jobs]);
+  // Draft survives switching to ChatGPT and back (iOS may reload the tab).
+  const draft = useMemo(() => readDraft(), []);
   const [mode, setMode] = useState<Mode>(() => {
     try {
-      return sessionStorage.getItem(REVIEW_JOB_KEY) ? 'saved' : 'paste';
+      return sessionStorage.getItem(REVIEW_JOB_KEY) ? 'saved' : draft?.mode ?? 'paste';
     } catch {
       return 'paste';
     }
@@ -31,13 +48,20 @@ export const JobDescriptionInput: React.FC<{
     try {
       const v = sessionStorage.getItem(REVIEW_JOB_KEY) ?? '';
       sessionStorage.removeItem(REVIEW_JOB_KEY);
-      return v;
+      return v || draft?.jobId || '';
     } catch {
       return '';
     }
   });
-  const [text, setText] = useState('');
-  const [url, setUrl] = useState('');
+  const [text, setText] = useState(draft?.text ?? '');
+  const [url, setUrl] = useState(draft?.url ?? '');
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ mode, jobId, text: text.slice(0, 20000), url }));
+    } catch {
+      /* ignore */
+    }
+  }, [mode, jobId, text, url]);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
