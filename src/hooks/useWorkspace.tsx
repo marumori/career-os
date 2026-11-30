@@ -307,7 +307,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         } catch {
           setErrorMessage('Could not read the LinkedIn import. Please run the bookmarklet again.');
         }
-        window.history.replaceState({}, '', '/');
+        window.history.replaceState({}, '', '/#/opportunities');
+        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }));
         return;
       }
 
@@ -342,7 +343,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           );
         }
 
-        window.history.replaceState({}, '', '/');
+        window.history.replaceState({}, '', '/#/opportunities');
+        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }));
         return;
       }
     };
@@ -531,7 +533,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         reloadSilently();
         setSyncNotice(
-          `Saved "${label}" as Markdown${drive ? ' on this device and in your Google Drive (Career OS CVs)' : ' on this device'}${makePrimary ? ' as your default CV' : ''}. ATS scan found ${keywords.length} keywords.`
+          localWorkspace.loadAll('init').settings.language === 'zh-HK'
+            ? `已儲存 CV「${label}」${drive ? '（此裝置及你的 Google Drive）' : '（此裝置）'}，找到 ${keywords.length} 個關鍵字。`
+            : `Saved "${label}"${drive ? ' on this device and in your Google Drive' : ' on this device'}${makePrimary ? ' as your default CV' : ''}. Found ${keywords.length} keywords.`
         );
         return { cv, keywords, warning: [warning, driveWarning].filter(Boolean).join(' ') || undefined };
       } catch (err) {
@@ -686,7 +690,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           atsScannedAt: new Date().toISOString()
         });
         if (cv.isPrimary) syncProfileFromKeywords(keywords, md);
-        setSyncNotice(`Saved "${cv.label}" as Markdown${driveFields.driveFileId ? ' and uploaded a new copy to your Google Drive' : ''}. ATS scan found ${keywords.length} keywords.`);
+        setSyncNotice(
+          localWorkspace.loadAll('init').settings.language === 'zh-HK'
+            ? `已儲存「${cv.label}」${driveFields.driveFileId ? '並更新 Google Drive 副本' : ''}，找到 ${keywords.length} 個關鍵字。`
+            : `Saved "${cv.label}"${driveFields.driveFileId ? ' and updated the copy in your Google Drive' : ''}. Found ${keywords.length} keywords.`
+        );
       });
     },
     linkDriveCv: async (driveUrlOrId: string, label: string, fileName?: string, targetFocus?: string) => {

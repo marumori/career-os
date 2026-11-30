@@ -2,14 +2,28 @@ import React, { useMemo, useState } from 'react';
 import { Edit2, FileText, Plus, Search, Trash2 } from 'lucide-react';
 import { Application } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { label } from '../../lib/i18n/labels';
+
+const STATUS_PILL: Record<string, string> = {
+  Applied: 'bg-sky-100 text-sky-800',
+  Screening: 'bg-indigo-100 text-indigo-800',
+  Interviewing: 'bg-violet-100 text-violet-800',
+  Offer: 'bg-emerald-100 text-emerald-800',
+  Accepted: 'bg-emerald-600 text-white',
+  Rejected: 'bg-rose-100 text-rose-700',
+  Withdrawn: 'bg-slate-200 text-slate-600',
+  'On Hold': 'bg-amber-100 text-amber-800'
+};
 import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
 import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { confirmSheet, toast } from '../../components/Feedback';
 
 export const ApplicationsPage: React.FC = () => {
   const {
     t,
     data,
     activeApplications,
+    activeOpportunities,
     activeCvVersions,
     createApplication,
     updateApplication,
@@ -107,6 +121,7 @@ export const ApplicationsPage: React.FC = () => {
   };
 
   const getUrgencyBadge = (app: Application) => {
+    if (['Rejected', 'Withdrawn', 'Accepted'].includes(app.status)) return null;
     const days = daysSince(app.lastActivityAt);
     const { warning, urgent } = data.settings.followUpUrgencyDays;
     if (days >= urgent) {
@@ -202,7 +217,7 @@ export const ApplicationsPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 {data.settings.applicationStatuses.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>{label(s, isZh)}</option>
                 ))}
               </select>
             </div>
@@ -217,6 +232,10 @@ export const ApplicationsPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
             </div>
+          </div>
+          <details className="rounded-lg border border-slate-200">
+            <summary className="flex min-h-[44px] cursor-pointer items-center px-3 text-sm text-slate-600">{isZh ? '更多資料（選填）' : 'More details (optional)'}</summary>
+            <div className="grid grid-cols-1 gap-3 px-3 pb-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
                 {t.applications.channel}
@@ -227,7 +246,7 @@ export const ApplicationsPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 {data.settings.applicationChannels.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>{label(c, isZh)}</option>
                 ))}
               </select>
             </div>
@@ -241,7 +260,7 @@ export const ApplicationsPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 {data.settings.applicationMethods.map((m) => (
-                  <option key={m} value={m}>{m}</option>
+                  <option key={m} value={m}>{label(m, isZh)}</option>
                 ))}
               </select>
             </div>
@@ -255,7 +274,7 @@ export const ApplicationsPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 {data.settings.evidenceSources.map((src) => (
-                  <option key={src} value={src}>{src}</option>
+                  <option key={src} value={src}>{label(src, isZh)}</option>
                 ))}
               </select>
             </div>
@@ -280,14 +299,19 @@ export const ApplicationsPage: React.FC = () => {
               <label className="mb-1 block text-xs font-medium text-slate-700">
                 {t.applications.linkedOpp}
               </label>
-              <input
+              <select
                 value={form.linkedOpportunityId}
                 onChange={(e) => setForm({ ...form, linkedOpportunityId: e.target.value })}
-                placeholder="OPP-000001"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              />
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">{isZh ? '— 無 —' : '— None —'}</option>
+                {activeOpportunities.map((o) => (
+                  <option key={o.id} value={o.id}>{o.company} · {o.jobTitle}</option>
+                ))}
+              </select>
             </div>
-          </div>
+            </div>
+          </details>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
               {t.common.notes}
@@ -329,9 +353,9 @@ export const ApplicationsPage: React.FC = () => {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-indigo-600">{app.id}</span>
+                    <span className="hidden font-mono text-xs font-semibold text-indigo-600 sm:inline">{app.id}</span>
                     {app.linkedOpportunityId && (
-                      <span className="font-mono text-[11px] text-slate-400">
+                      <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
                         ← {app.linkedOpportunityId}
                       </span>
                     )}
@@ -349,11 +373,16 @@ export const ApplicationsPage: React.FC = () => {
                   {getUrgencyBadge(app)}
                   <select
                     value={app.status}
-                    onChange={(e) => updateApplication(app.id, { status: e.target.value })}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800"
+                    aria-label={isZh ? '更改狀態' : 'Change status'}
+                    onChange={(e) => {
+                      const prev = app.status;
+                      updateApplication(app.id, { status: e.target.value });
+                      toast({ message: isZh ? `已更新為「${label(e.target.value, true)}」` : `Moved to ${e.target.value}`, actionLabel: isZh ? '復原' : 'Undo', onAction: () => updateApplication(app.id, { status: prev }) });
+                    }}
+                    className={`min-h-[36px] appearance-none rounded-full border-0 px-3.5 py-1 text-xs font-semibold ${STATUS_PILL[app.status] ?? 'bg-slate-100 text-slate-700'}`}
                   >
                     {data.settings.applicationStatuses.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                      <option key={s} value={s}>{label(s, isZh)}</option>
                     ))}
                   </select>
                 </div>
@@ -362,11 +391,11 @@ export const ApplicationsPage: React.FC = () => {
               <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3">
                 <div>
                   <span className="text-slate-400">{t.applications.channel}: </span>
-                  {app.applicationChannel}
+                  {label(app.applicationChannel, isZh)}
                 </div>
                 <div>
                   <span className="text-slate-400">{t.applications.method}: </span>
-                  {app.applicationMethod}
+                  {label(app.applicationMethod, isZh)}
                 </div>
                 <div>
                   <span className="text-slate-400">{t.applications.evidenceSource}: </span>
@@ -395,9 +424,11 @@ export const ApplicationsPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(t.common.confirmDelete)) {
+                    onClick={async () => {
+                      const zh = data.settings.language === 'zh-HK';
+                      if (await confirmSheet({ title: zh ? '刪除此申請？' : 'Delete this application?', confirmLabel: zh ? '刪除' : 'Delete', danger: true })) {
                         deleteApplication(app.id);
+                        toast({ message: zh ? '已刪除' : 'Deleted', actionLabel: zh ? '復原' : 'Undo', onAction: () => updateApplication(app.id, { deletedAt: null } as never) });
                       }
                     }}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"

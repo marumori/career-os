@@ -66,21 +66,6 @@ export const IntegrationsPage: React.FC = () => {
         </span>
       </div>
 
-      {syncNotice && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>{syncNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={clearSyncNotice}
-            className="text-xs font-medium text-emerald-700 hover:underline"
-          >
-            {isZh ? '關閉' : 'Dismiss'}
-          </button>
-        </div>
-      )}
 
       {/* Card 1: Google Account Connection */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -198,7 +183,7 @@ export const IntegrationsPage: React.FC = () => {
           )}
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 [&>*]:min-w-0">
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
             <div className="text-xs font-semibold text-slate-800">
               {isZh
@@ -211,7 +196,7 @@ export const IntegrationsPage: React.FC = () => {
                 value={newSheetTitle}
                 onChange={(e) => setNewSheetTitle(e.target.value)}
                 disabled={!googleConnection.connected || isSyncing}
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                className="w-0 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
                 placeholder="Career OS Workspace"
               />
               <button
@@ -235,7 +220,7 @@ export const IntegrationsPage: React.FC = () => {
                 value={sheetInput}
                 onChange={(e) => setSheetInput(e.target.value)}
                 disabled={!googleConnection.connected || isSyncing}
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                className="w-0 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
                 placeholder="https://docs.google.com/spreadsheets/d/..."
               />
               <button
@@ -258,8 +243,8 @@ export const IntegrationsPage: React.FC = () => {
               </button>
               <span className="text-[11px] text-slate-500">
                 {isZh
-                  ? '基於 drive.file 權限，現有 Sheet 需經 Google 選擇器授權一次。'
-                  : 'With drive.file, an existing Sheet must be picked once via Google\'s picker to grant access.'}
+                  ? '為保障私隱，Career OS 只能看到你親自揀選的 Sheet。'
+                  : 'For privacy, Career OS can only see Sheets you pick yourself.'}
               </span>
             </div>
           </form>

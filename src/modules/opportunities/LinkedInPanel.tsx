@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUp, Bookmark, Check, CheckCircle2, ChevronDown, ExternalLink, Laptop, Linkedin, Plus, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowUp, Bookmark, Check, CheckCircle2, ChevronDown, ClipboardPaste, ExternalLink, Laptop, Plus, ShieldCheck, Sparkles } from 'lucide-react';
+import { toast } from '../../components/Feedback';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import {
   buildLinkedInSearchUrl,
   buildSearchResultsBookmarklet,
   buildSingleJobBookmarklet,
+  guessFromJobUrl,
   saveSingleJob
 } from '../../lib/linkedin/linkedin';
 
@@ -16,7 +18,7 @@ const SETUP_KEY = 'career_os_v5_linkedin_bookmark';
  * bookmarklet; nothing goes through the Career OS server.
  */
 export const LinkedInPanel: React.FC = () => {
-  const { data, activeAtsKeywords, refresh } = useWorkspace();
+  const { data, activeAtsKeywords, activeCvVersions, refresh } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
   const selected = activeAtsKeywords.filter((k) => k.selected).map((k) => k.term);
   const firstRole = (data.careerProfile.targetRoles || '').split(/[,，]/)[0]?.trim();
@@ -77,15 +79,38 @@ export const LinkedInPanel: React.FC = () => {
   const [pLocation, setPLocation] = useState('');
   const [pDesc, setPDesc] = useState('');
   const [pResult, setPResult] = useState<string | null>(null);
+  const [pSource, setPSource] = useState<string>('');
+  const canReadClipboard = typeof navigator !== 'undefined' && Boolean(navigator.clipboard?.readText);
+  const hasCv = activeCvVersions.length > 0;
+  const onUrl = (raw: string) => {
+    const link = /https?:\/\/\S+/.exec(raw)?.[0] ?? raw;
+    setPUrl(link);
+    const guess = guessFromJobUrl(link);
+    setPSource(guess.source);
+    if (guess.title && !pTitle) setPTitle(guess.title);
+    if (guess.company && !pCompany) setPCompany(guess.company);
+  };
+  const canSave = Boolean(pTitle.trim() || /^https?:\/\//.test(pUrl.trim()));
   const savePasted = () => {
-    if (!pTitle.trim() || !pCompany.trim()) return;
-    const res = saveSingleJob({ title: pTitle, company: pCompany, url: pUrl, location: pLocation, description: pDesc });
+    if (!canSave) return;
+    const res = saveSingleJob({
+      title: pTitle.trim() || L('Job from link', '來自連結的職位'),
+      company: pCompany.trim() || L('Company to fill in', '公司待補充'),
+      url: pUrl,
+      location: pLocation,
+      description: pDesc,
+      source: pSource || undefined
+    });
     refresh();
-    setPResult(
+    const msg =
       res.status === 'duplicate'
         ? L('This job is already saved.', '這個職位已經儲存。')
-        : L(`Saved with ATS fit ${res.score}/100. It is in the list below.`, `已儲存，ATS Fit ${res.score}/100，見下方列表。`)
-    );
+        : hasCv && pDesc.trim()
+          ? L(`Saved. CV match ${res.score}/100.`, `已儲存，CV 配對度 ${res.score}/100。`)
+          : L('Saved. Add the job description later for a CV match score.', '已儲存。之後加入 JD 就可以看到 CV 配對度。');
+    setPResult(null);
+    toast(msg);
+    setPSource('');
     setPTitle('');
     setPCompany('');
     setPUrl('');
@@ -108,26 +133,47 @@ export const LinkedInPanel: React.FC = () => {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-start gap-2">
           <span className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
-            <Linkedin className="h-4 w-4" />
+            <Plus className="h-4 w-4" />
           </span>
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              {isZh ? 'LinkedIn 職位搜尋（在你的電腦上進行）' : 'LinkedIn job search (runs on your laptop)'}
+              {isZh ? '加入職位' : 'Add a job'}
             </h2>
             <p className="text-xs text-slate-500">
               {isZh
-                ? '在你已登入的瀏覽器打開 LinkedIn 搜尋，再用書籤把職位一鍵帶回儀表板並計算 ATS Fit。本站伺服器不會接觸 LinkedIn 或你的搜尋。'
-                : 'Opens LinkedIn in your own signed-in browser, then one bookmark click brings the jobs back here with an ATS fit score. This site\'s server never touches LinkedIn or your searches.'}
+                ? '在 LinkedIn、JobsDB 或公司網站看到職位？貼上連結就可以儲存。'
+                : 'Seen a job on LinkedIn, JobsDB or a company site? Paste the link to save it.'}
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+        <span className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 sm:inline-flex">
           <ShieldCheck className="h-3 w-3" /> {isZh ? '本機' : 'Local'}
         </span>
       </div>
 
+      {/* How to bring the jobs back */}
+      <div className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1 text-sm font-medium">
+        <button
+          type="button"
+          onClick={() => setMode('paste')}
+          className={`min-h-[40px] flex-1 whitespace-nowrap rounded-md px-2 ${mode === 'paste' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+        >
+          {L('Paste a link', '貼上連結')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('bookmark')}
+          className={`min-h-[40px] flex-1 whitespace-nowrap rounded-md px-2 ${mode === 'bookmark' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+        >
+          {L('LinkedIn search (computer)', 'LinkedIn 搜尋（電腦）')}
+        </button>
+      </div>
+
+      {mode === 'bookmark' && (
+        <div className="mt-3 space-y-3">
+          <div>
       {chips.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {chips.map((c) => (
             <button
               key={c}
@@ -185,26 +231,7 @@ export const LinkedInPanel: React.FC = () => {
         {isZh ? '只看全職' : 'Full-time only'}
       </label>
 
-      {/* How to bring the jobs back */}
-      <div className="mt-4 flex gap-1 rounded-lg bg-slate-100 p-1 text-xs font-medium">
-        <button
-          type="button"
-          onClick={() => setMode('bookmark')}
-          className={`flex-1 rounded-md px-3 py-1.5 ${mode === 'bookmark' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
-        >
-          {L('Import from LinkedIn (laptop)', '從 LinkedIn 匯入（電腦）')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('paste')}
-          className={`flex-1 rounded-md px-3 py-1.5 ${mode === 'paste' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
-        >
-          {L('Paste a job (any device)', '貼上職位（任何裝置）')}
-        </button>
-      </div>
-
-      {mode === 'bookmark' && (
-        <div className="mt-3 space-y-3">
+          </div>
           {/* One-time setup */}
           <div className="rounded-xl border border-slate-200">
             <button
@@ -327,46 +354,71 @@ export const LinkedInPanel: React.FC = () => {
           <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
             <Laptop className="h-3.5 w-3.5" />
             {L(
-              'Bookmarks work in a laptop browser. On a phone, use "Paste a job". For automatic daily search, set up your AI patrol in AI & Patrol.',
-              '書籤只適用於電腦瀏覽器；手機請用「貼上職位」。想每日自動搜尋，可在「AI 與每日巡檢」設定 AI 巡檢。'
+              'Bookmarks work in a computer browser. On a phone, use "Paste a link".',
+              '書籤只適用於電腦瀏覽器；手機請用「貼上連結」。'
             )}
           </p>
         </div>
       )}
 
       {mode === 'paste' && (
-        <div className="mt-3 space-y-2 rounded-xl border border-slate-200 p-3">
-          <p className="text-xs text-slate-500">
-            {L(
-              'Found a job on any site (LinkedIn, JobsDB, a company page)? Copy its title, company and description here. Career OS scores it against your CV.',
-              '在任何網站（LinkedIn、JobsDB、公司網頁）看到職位？把職位名稱、公司及 JD 貼在這裏，Career OS 會按你的 CV 計算 ATS Fit。'
+        <div className="mt-3 space-y-2.5">
+          <div className="flex gap-2">
+            <input
+              type="url"
+              inputMode="url"
+              value={pUrl}
+              onChange={(e) => onUrl(e.target.value)}
+              placeholder={L('https://… job link', 'https://… 職位連結')}
+              className="min-h-[44px] w-0 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+            {canReadClipboard && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    onUrl((await navigator.clipboard.readText()).trim());
+                  } catch {
+                    /* the user declined, they can still paste by hand */
+                  }
+                }}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-sm font-medium text-indigo-700"
+              >
+                <ClipboardPaste className="h-4 w-4" />
+                {L('Paste', '貼上')}
+              </button>
             )}
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input value={pTitle} onChange={(e) => setPTitle(e.target.value)} placeholder={L('Job title *', '職位名稱 *')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
-            <input value={pCompany} onChange={(e) => setPCompany(e.target.value)} placeholder={L('Company *', '公司 *')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
-            <input value={pUrl} onChange={(e) => setPUrl(e.target.value)} placeholder={L('Job link (optional)', '職位連結（選填）')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
-            <input value={pLocation} onChange={(e) => setPLocation(e.target.value)} placeholder={L('Location (optional)', '地點（選填）')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" />
           </div>
-          <textarea
-            rows={4}
-            value={pDesc}
-            onChange={(e) => setPDesc(e.target.value)}
-            placeholder={L('Paste the job description (recommended: makes the ATS fit and CV review accurate)', '貼上 JD（建議：令 ATS Fit 及 CV 審閱更準確）')}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={savePasted}
-              disabled={!pTitle.trim() || !pCompany.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {L('Save job and score it', '儲存並計分')}
-            </button>
-            {pResult && <span className="text-xs text-emerald-700">{pResult}</span>}
+          {pSource && <p className="text-xs text-slate-500">{L(`Detected: ${pSource}`, `已識別：${pSource}`)}</p>}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input value={pTitle} onChange={(e) => setPTitle(e.target.value)} placeholder={L('Job title', '職位名稱')} className="min-h-[44px] rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            <input value={pCompany} onChange={(e) => setPCompany(e.target.value)} placeholder={L('Company', '公司')} className="min-h-[44px] rounded-lg border border-slate-200 px-3 py-2 text-sm" />
           </div>
+          <details className="rounded-lg border border-slate-200" open={pDesc.length > 0}>
+            <summary className="flex min-h-[44px] cursor-pointer items-center px-3 text-sm text-slate-600">
+              {L('Add the job description (optional, makes the match accurate)', '加入 JD（選填，配對會更準確）')}
+            </summary>
+            <div className="space-y-2 px-3 pb-3">
+              <textarea
+                rows={5}
+                value={pDesc}
+                onChange={(e) => setPDesc(e.target.value)}
+                placeholder={L('Open the job, select all the text, copy and paste it here.', '打開職位頁面，全選文字，複製後貼在這裏。')}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+              <input value={pLocation} onChange={(e) => setPLocation(e.target.value)} placeholder={L('Location (optional)', '地點（選填）')} className="min-h-[44px] w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </div>
+          </details>
+          <button
+            type="button"
+            onClick={savePasted}
+            disabled={!canSave}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-base font-semibold text-white hover:bg-indigo-700 disabled:opacity-40 sm:w-auto"
+          >
+            <Plus className="h-4 w-4" />
+            {L('Save job', '儲存職位')}
+          </button>
+          {pResult && <p className="text-sm text-emerald-700">{pResult}</p>}
         </div>
       )}
     </div>

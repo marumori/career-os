@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -13,10 +13,12 @@ import {
   Trash2, ClipboardList } from 'lucide-react';
 import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { label } from '../../lib/i18n/labels';
 import { evaluateJobAtsFit } from '../../lib/ats/atsEngine';
 import { EmptyState, RefreshButton } from '../../components/StateViews';
 import { REVIEW_JOB_KEY } from '../cvreview/JobDescriptionInput';
 import { LinkedInPanel } from './LinkedInPanel';
+import { confirmSheet, toast } from '../../components/Feedback';
 
 function formatHongKongTimestamp(): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -56,6 +58,26 @@ export const OpportunitiesPage: React.FC = () => {
 
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [showAdd, setShowAdd] = useState(activeOpportunities.length === 0);
+  const [tab, setTab] = useState<'all' | 'Interested' | 'Evaluating' | 'Applied' | 'Archived'>('all');
+  const [sortBy, setSortBy] = useState<'new' | 'fit'>('new');
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const addRef = useRef<HTMLDivElement | null>(null);
+  const hasCv = data.cvVersions.some((c) => !c.deletedAt);
+  const openAdd = () => {
+    setShowAdd(true);
+    setShowForm(false);
+    window.setTimeout(() => addRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  };
+  const setOppStatus = (opp: Opportunity, status: Opportunity['status']) => {
+    const prev = opp.status;
+    updateOpportunity(opp.id, { status });
+    toast({
+      message: isZh ? (status === 'Archived' ? '已略過' : status === 'Interested' ? '已收藏' : '已更新') : status === 'Archived' ? 'Skipped' : status === 'Interested' ? 'Saved to shortlist' : 'Updated',
+      actionLabel: isZh ? '復原' : 'Undo',
+      onAction: () => updateOpportunity(opp.id, { status: prev })
+    });
+  };
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -71,16 +93,30 @@ export const OpportunitiesPage: React.FC = () => {
     notes: ''
   });
 
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: 0, Interested: 0, Evaluating: 0, Applied: 0, Archived: 0 };
+    for (const o of activeOpportunities) {
+      const st = o.linkedApplicationId ? 'Applied' : o.status;
+      c[st] = (c[st] ?? 0) + 1;
+      if (st !== 'Archived') c.all += 1;
+    }
+    return c;
+  }, [activeOpportunities]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return activeOpportunities;
-    return activeOpportunities.filter(
-      (o) =>
-        o.company.toLowerCase().includes(q) ||
-        o.jobTitle.toLowerCase().includes(q) ||
-        o.id.toLowerCase().includes(q)
-    );
-  }, [activeOpportunities, query]);
+    let list = activeOpportunities.filter((o) => {
+      const st = o.linkedApplicationId ? 'Applied' : o.status;
+      return tab === 'all' ? st !== 'Archived' : st === tab;
+    });
+    if (q)
+      list = list.filter(
+        (o) => o.company.toLowerCase().includes(q) || o.jobTitle.toLowerCase().includes(q) || o.id.toLowerCase().includes(q)
+      );
+    if (sortBy === 'fit') list = [...list].sort((a, b) => (b.atsFitScore ?? -1) - (a.atsFitScore ?? -1));
+    else list = [...list].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+    return list;
+  }, [activeOpportunities, query, tab, sortBy]);
 
   const savedJobKeys = useMemo(() => {
     const set = new Set<string>();
@@ -132,6 +168,11 @@ export const OpportunitiesPage: React.FC = () => {
       notes: opp.notes ?? ''
     });
     setShowForm(true);
+    setShowAdd(false);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      formRef.current?.querySelector('input')?.focus({ preventScroll: true });
+    }, 30);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -139,15 +180,22 @@ export const OpportunitiesPage: React.FC = () => {
     if (!form.company.trim() || !form.jobTitle.trim()) return;
     if (editingId) {
       updateOpportunity(editingId, form);
+      toast(isZh ? '已儲存' : 'Saved');
     } else {
       createOpportunity(form);
+      toast(isZh ? '已加入職位' : 'Job added');
     }
     setShowForm(false);
     resetForm();
   };
 
-  const handleConfirmApplied = (opp: Opportunity) => {
-    if (!window.confirm(t.opportunities.convertConfirm)) return;
+  const handleConfirmApplied = async (opp: Opportunity) => {
+    const ok = await confirmSheet({
+      title: isZh ? '已在公司網站遞交申請？' : 'Applied on the company site?',
+      body: isZh ? '我們會把它移到「申請追蹤」，並記錄今天為申請日期。' : 'We will move it to Applications and log today as the applied date.',
+      confirmLabel: isZh ? '是，已申請' : 'Yes, I applied'
+    });
+    if (!ok) return;
     const primaryCv = data.cvVersions.find((c) => !c.deletedAt && c.isPrimary);
     const inferredChannel =
       opp.jobSource === 'LinkedIn' || opp.jobSource === 'JobsDB'
@@ -220,8 +268,8 @@ export const OpportunitiesPage: React.FC = () => {
           <RefreshButton />
           <button
             type="button"
-            onClick={handleOpenNew}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 sm:text-sm"
+            onClick={() => (showAdd ? setShowAdd(false) : openAdd())}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" />
             <span>{t.opportunities.newItem}</span>
@@ -229,10 +277,41 @@ export const OpportunitiesPage: React.FC = () => {
         </div>
       </div>
 
-      <LinkedInPanel />
+      {showAdd && (
+        <div ref={addRef} className="scroll-mt-20">
+          <LinkedInPanel />
+          <button type="button" onClick={handleOpenNew} className="mt-1 min-h-[44px] px-1 text-xs font-medium text-slate-500 underline underline-offset-2">
+            {isZh ? '沒有連結？手動填寫' : 'No link? Fill it in by hand'}
+          </button>
+        </div>
+      )}
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div className="flex w-max gap-1.5">
+          {([
+            ['all', isZh ? '全部' : 'All'],
+            ['Interested', isZh ? '收藏' : 'Shortlist'],
+            ['Evaluating', isZh ? '考慮中' : 'Considering'],
+            ['Applied', isZh ? '已申請' : 'Applied'],
+            ['Archived', isZh ? '已略過' : 'Skipped']
+          ] as const).map(([id, text]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`min-h-[40px] whitespace-nowrap rounded-full px-3.5 text-sm font-medium ${
+                tab === id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              {text} <span className={tab === id ? 'text-slate-300' : 'text-slate-400'}>{counts[id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+      <div className="relative min-w-0 flex-1">
+        <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
         <input
           type="text"
           value={query}
@@ -241,11 +320,24 @@ export const OpportunitiesPage: React.FC = () => {
           className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </div>
+        {hasCv && (
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'new' | 'fit')}
+            aria-label={isZh ? '排序' : 'Sort'}
+            className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700"
+          >
+            <option value="new">{isZh ? '最新' : 'Newest'}</option>
+            <option value="fit">{isZh ? 'CV 配對度' : 'Best match'}</option>
+          </select>
+        )}
+      </div>
 
       {showForm && (
         <form
+          ref={formRef}
           onSubmit={handleSubmit}
-          className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4 shadow-sm"
+          className="scroll-mt-20 space-y-3 rounded-xl border border-indigo-200 bg-white p-4 shadow-sm"
         >
           <div className="text-xs font-medium text-indigo-700">{t.opportunities.ruleHint}</div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -281,7 +373,7 @@ export const OpportunitiesPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 {data.settings.opportunityTypes.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
+                  <option key={opt} value={opt}>{label(opt, isZh)}</option>
                 ))}
               </select>
             </div>
@@ -295,7 +387,7 @@ export const OpportunitiesPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 {data.settings.jobSources.map((src) => (
-                  <option key={src} value={src}>{src}</option>
+                  <option key={src} value={src}>{label(src, isZh)}</option>
                 ))}
               </select>
             </div>
@@ -385,14 +477,20 @@ export const OpportunitiesPage: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-indigo-600">
+                      <span className="hidden font-mono text-[11px] font-semibold text-indigo-600 sm:inline">
                         {opp.id}
                       </span>
-                      {typeof opp.atsFitScore === 'number' && (
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          ATS {opp.atsFitScore}/100
+                      {hasCv && typeof opp.atsFitScore === 'number' ? (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            opp.atsFitScore >= 70 ? 'bg-emerald-50 text-emerald-700' : opp.atsFitScore >= 45 ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {isZh ? 'CV 配對度' : 'CV match'} {opp.atsFitScore}
                         </span>
-                      )}
+                      ) : !hasCv ? (
+                        <span className="text-[11px] text-slate-400">{isZh ? '上傳 CV 後顯示配對度' : 'Upload a CV to see the match'}</span>
+                      ) : null}
                     </div>
                     <h3 className="text-base font-semibold text-slate-900">{opp.jobTitle}</h3>
                     <div className="text-sm text-slate-600">
@@ -400,14 +498,14 @@ export const OpportunitiesPage: React.FC = () => {
                     </div>
                   </div>
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                    {opp.status}
+                    {label(opp.status, isZh)}
                   </span>
                 </div>
 
                 <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
-                  <span>{opp.opportunityType}</span>
+                  <span>{label(opp.opportunityType, isZh)}</span>
                   <span>·</span>
-                  <span>{opp.jobSource}</span>
+                  <span>{label(opp.jobSource, isZh)}</span>
                   {opp.salaryRange && (
                     <>
                       <span>·</span>
@@ -423,28 +521,47 @@ export const OpportunitiesPage: React.FC = () => {
                         rel="noreferrer"
                         className="inline-flex items-center gap-0.5 text-indigo-600 hover:underline"
                       >
-                        <span>URL</span>
+                        <span>{isZh ? '打開職位' : 'Open job'}</span>
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </>
                   )}
                 </div>
 
-                {opp.notes && (
+                {opp.notes && !/^\[(已驗證|公開推論)/.test(opp.notes) && (
                   <p className="mt-2 line-clamp-2 text-xs text-slate-600">{opp.notes}</p>
                 )}
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              {!opp.linkedApplicationId && (
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOppStatus(opp, opp.status === 'Interested' ? 'Evaluating' : 'Interested')}
+                    className={`min-h-[36px] rounded-full px-3 text-xs font-medium ${opp.status === 'Interested' ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-600'}`}
+                  >
+                    {opp.status === 'Interested' ? (isZh ? '★ 已收藏' : '★ Shortlisted') : isZh ? '☆ 收藏' : '☆ Shortlist'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOppStatus(opp, opp.status === 'Archived' ? 'Evaluating' : 'Archived')}
+                    className="min-h-[36px] rounded-full border border-slate-200 px-3 text-xs font-medium text-slate-600"
+                  >
+                    {opp.status === 'Archived' ? (isZh ? '取消略過' : 'Unskip') : isZh ? '略過' : 'Skip'}
+                  </button>
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 {opp.linkedApplicationId ? (
-                  <span className="font-mono text-xs font-medium text-emerald-700">
-                    {t.opportunities.linkedApp}: {opp.linkedApplicationId}
-                  </span>
+                  <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'applications' }))} className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <Check className="h-3.5 w-3.5" /> {t.opportunities.linkedApp} →
+                  </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => handleConfirmApplied(opp)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                   >
                     <ArrowUpRight className="h-3.5 w-3.5" />
                     <span>{t.opportunities.convertToApp}</span>
@@ -473,18 +590,22 @@ export const OpportunitiesPage: React.FC = () => {
                     onClick={() => handleEdit(opp)}
                     className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                     title={t.common.edit}
+                    aria-label={t.common.edit}
                   >
                     <Edit2 className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(t.common.confirmDelete)) {
+                    onClick={async () => {
+                      const zh = data.settings.language === 'zh-HK';
+                      if (await confirmSheet({ title: zh ? '刪除此職位？' : 'Delete this job?', confirmLabel: zh ? '刪除' : 'Delete', danger: true })) {
                         deleteOpportunity(opp.id);
+                        toast({ message: zh ? '已刪除' : 'Deleted', actionLabel: zh ? '復原' : 'Undo', onAction: () => updateOpportunity(opp.id, { deletedAt: null } as never) });
                       }
                     }}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                     title={t.common.delete}
+                    aria-label={t.common.delete}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

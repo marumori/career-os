@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BellRing,
@@ -18,8 +18,9 @@ import { useWorkspace } from '../../hooks/useWorkspace';
 import { formatDateBySetting } from '../../lib/config/defaults';
 import { LoadingState } from '../../components/StateViews';
 import { readCvReviews } from '../../lib/storage/cvReviews';
+import { label } from '../../lib/i18n/labels';
 
-const ACTIVE_STATUSES = ['Applied', 'Screening', 'Interviewing', 'Offer'];
+const ACTIVE_STATUSES = ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected'];
 
 /**
  * Home: a guided hub. It shows where the user is in the job-search journey
@@ -37,8 +38,10 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     activeCvVersions,
     activeInterviews,
     activeEvidenceInbox,
-    overdueActionsCount
+    overdueActionsCount,
+    oauthConfigured
   } = useWorkspace();
+  const [showPath, setShowPath] = useState(false);
   const isZh = data.settings.language === 'zh-HK';
   const L = (en: string, zh: string) => (isZh ? zh : en);
 
@@ -72,21 +75,21 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
 
   const journey: { done: boolean; title: string; desc: string; cta: string; target: ModuleId | 'setup'; icon: React.ComponentType<{ className?: string }> }[] = [
     {
-      done: hasCv && hasGoogle,
+      done: hasCv && (hasGoogle || !oauthConfigured),
       title: L('Set up', '設定'),
       desc: hasCv
         ? hasGoogle
           ? L('CV, ATS keywords and your Google Sheet are ready.', 'CV、ATS 關鍵字及 Google Sheet 已準備好。')
           : L('Connect Google so your data is saved in your own Drive.', '連接 Google，資料會存到你自己的 Drive。')
-        : L('Upload your CV and connect Google. Takes about 3 minutes.', '上傳 CV 並連接 Google，約 3 分鐘。'),
-      cta: hasCv ? L('Connect Google', '連接 Google') : L('Start setup', '開始設定'),
+        : oauthConfigured ? L('Upload your CV and connect Google. Takes about 3 minutes.', '上傳 CV 並連接 Google，約 3 分鐘。') : L('Upload your CV. Takes about 2 minutes.', '上傳你的 CV，約 2 分鐘。'),
+      cta: hasCv ? L('Connect Google', '連接 Google') : L('Upload my CV', '上傳我的 CV'),
       target: hasCv ? 'integrations' : 'setup',
       icon: Plug
     },
     {
       done: activeOpportunities.length > 0,
       title: L('Find jobs', '找職位'),
-      desc: L('Search LinkedIn and bring the jobs back with an ATS fit score.', '搜尋 LinkedIn，把職位連 ATS Fit 分數帶回來。'),
+      desc: L('Save jobs from LinkedIn or JobsDB and see how well your CV matches.', '從 LinkedIn 或 JobsDB 儲存職位，看看你的 CV 有幾吻合。'),
       cta: L('Find jobs', '找職位'),
       target: 'opportunities',
       icon: Compass
@@ -111,12 +114,13 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
       done: patrolReady,
       title: L('Automate', '自動化'),
       desc: L('Let your own AI check your job emails daily and update your sheet.', '讓你自己的 AI 每日檢查求職郵件並更新 Sheet。'),
-      cta: L('Set up AI patrol', '設定 AI 巡檢'),
+      cta: L('Set up daily check', '設定每日檢查'),
       target: 'ai',
       icon: Bot
     }
   ];
   const nextIdx = journey.findIndex((j) => !j.done);
+  const compact = activeApplications.length > 0 || activeOpportunities.length > 0;
   const doneCount = journey.filter((j) => j.done).length;
   const go = (target: ModuleId | 'setup') =>
     target === 'setup' ? window.dispatchEvent(new Event('career-os:open-setup')) : onNavigate(target);
@@ -141,7 +145,7 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     {
       count: upcomingInterviews.length,
       label: L('interviews in 7 days', '個面試（7 日內）'),
-      hint: upcomingInterviews[0] ? `${upcomingInterviews[0].company} · ${upcomingInterviews[0].scheduledAt.slice(0, 10)}` : L('Nothing scheduled', '未有安排'),
+      hint: upcomingInterviews[0] ? `${upcomingInterviews[0].company} · ${new Date(upcomingInterviews[0].scheduledAt).toLocaleString(isZh ? 'zh-HK' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : L('Nothing scheduled', '未有安排'),
       target: 'interviews' as ModuleId,
       icon: CalendarClock,
       tone: 'text-amber-600 bg-amber-50'
@@ -159,19 +163,59 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
   const pipeline = ACTIVE_STATUSES.map((st) => ({ st, n: activeApplications.filter((a) => a.status === st).length }));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
+    <div className="flex flex-col gap-6">
+      <div className="order-0">
+        <h1 className="keep-mobile text-xl font-bold text-slate-900">
           {data.careerProfile.fullName ? L(`Hi ${data.careerProfile.fullName.split(' ')[0]}`, `${data.careerProfile.fullName}，你好`) : L('Your job search', '你的求職進度')}
         </h1>
         <p className="text-sm text-slate-500">
           {nextIdx === -1
             ? L('Everything is set up. Here is what needs you today.', '全部已設定好。以下是今天要處理的事。')
-            : L(`Step ${nextIdx + 1} of 5: ${journey[nextIdx].title}.`, `第 ${nextIdx + 1} / 5 步：${journey[nextIdx].title}。`)}
+            : compact
+              ? L('Here is what needs you today.', '以下是今天要處理的事。')
+              : L(`Step ${nextIdx + 1} of 5: ${journey[nextIdx].title}.`, `第 ${nextIdx + 1} / 5 步：${journey[nextIdx].title}。`)}
         </p>
       </div>
 
+      {/* Today */}
+      <section className={compact ? 'order-1' : 'order-3'}>
+        <h2 className="mb-2 text-sm font-semibold text-slate-900">{L('Today', '今天')}</h2>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {today.map((c) => {
+            const Icon = c.icon;
+            return (
+              <button
+                key={c.target}
+                type="button"
+                onClick={() => onNavigate(c.target)}
+                className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-indigo-200 hover:shadow"
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`rounded-lg p-1.5 ${c.tone}`}>
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="text-2xl font-bold text-slate-900">{c.count}</span>
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-slate-800">{c.label}</div>
+                <div className="truncate text-[11px] text-slate-400">{c.hint}</div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="order-2 flex flex-col items-start gap-2 [&>*]:w-full">
       {/* Journey */}
+      {nextIdx !== -1 && compact && !showPath ? (
+        <button type="button" onClick={() => go(journey[nextIdx].target)} className="flex w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 text-left shadow-sm">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">{React.createElement(journey[nextIdx].icon, { className: 'h-4 w-4' })}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-medium text-indigo-700">{L(`Next step · ${doneCount}/5 done`, `下一步 · 已完成 ${doneCount}/5`)}</span>
+            <span className="block text-sm font-semibold text-slate-900">{journey[nextIdx].cta}</span>
+          </span>
+          <ArrowRight className="h-4 w-4 text-indigo-600" />
+        </button>
+      ) : nextIdx === -1 && compact ? null : (
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">{L('Your path', '你的求職路線')}</h2>
@@ -222,35 +266,15 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           })}
         </ol>
       </section>
+      )}
+      {compact && nextIdx !== -1 && (
+        <button type="button" onClick={() => setShowPath((v) => !v)} className="!w-auto text-xs font-medium text-slate-500 underline underline-offset-2">
+          {showPath ? L('Hide steps', '收起步驟') : L('See all 5 steps', '查看全部 5 個步驟')}
+        </button>
+      )}
+      </div>
 
-      {/* Today */}
-      <section>
-        <h2 className="mb-2 text-sm font-semibold text-slate-900">{L('Today', '今天')}</h2>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {today.map((c) => {
-            const Icon = c.icon;
-            return (
-              <button
-                key={c.target}
-                type="button"
-                onClick={() => onNavigate(c.target)}
-                className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-indigo-200 hover:shadow"
-              >
-                <div className="flex items-center gap-2">
-                  <span className={`rounded-lg p-1.5 ${c.tone}`}>
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="text-2xl font-bold text-slate-900">{c.count}</span>
-                </div>
-                <div className="mt-1.5 text-xs font-medium text-slate-800">{c.label}</div>
-                <div className="truncate text-[11px] text-slate-400">{c.hint}</div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="order-4 grid gap-4 lg:grid-cols-2">
         {/* Pipeline */}
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
@@ -259,13 +283,13 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
               {L('Open tracker', '打開追蹤表')}
             </button>
           </div>
-          <div className="grid grid-cols-4 gap-1.5 text-center">
+          <div className="grid grid-cols-5 gap-1.5 text-center">
             {pipeline.map((p, i) => (
               <div key={p.st} className="rounded-lg bg-slate-50 px-1 py-2.5">
                 <div className={`text-lg font-bold ${p.n ? 'text-slate-900' : 'text-slate-300'}`}>{p.n}</div>
                 <div className="truncate text-[11px] text-slate-500">
                   {i > 0 && <span className="mr-0.5 text-slate-300">›</span>}
-                  {p.st}
+                  {label(p.st, isZh)}
                 </div>
               </div>
             ))}
@@ -312,7 +336,7 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
         </section>
       </div>
 
-      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-400">
+      <p className="order-5 flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-400">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         {L(
           'Your data stays in this browser and in your own Google Drive. Career OS never receives it.',

@@ -7,7 +7,7 @@ import { useWorkspace } from '../hooks/useWorkspace';
  * Not connected: a short nudge with one button, instead of a wall of text.
  */
 export const LocalWorkspaceBanner: React.FC = () => {
-  const { data, googleConnection, isSyncing } = useWorkspace();
+  const { data, googleConnection, isSyncing, oauthConfigured } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
   const L = (en: string, zh: string) => (isZh ? zh : en);
   const open = (id: string) => window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: id }));
@@ -21,6 +21,15 @@ export const LocalWorkspaceBanner: React.FC = () => {
           {googleConnection.lastSyncAt &&
             ` · ${new Date(googleConnection.lastSyncAt).toLocaleTimeString(isZh ? 'zh-HK' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}`}
         </span>
+      </div>
+    );
+  }
+
+  if (!oauthConfigured) {
+    return (
+      <div className="mb-3 flex items-center gap-1.5 text-[11px] text-slate-400">
+        <CloudOff className="h-3 w-3" />
+        <span>{L('Saved on this device only', '只儲存在此裝置')}</span>
       </div>
     );
   }
