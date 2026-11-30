@@ -427,7 +427,7 @@ function auditFromRows(values: Row[] | undefined): AuditEvent[] {
 
 // ------------------------------------------------------- dashboard formulas
 
-function dashboardValues(active: string[]): Row[] {
+function dashboardValues(active: string[], quietDays = 14): Row[] {
   const T = q(SHEET_TABS.tracker);
   const A = q(SHEET_TABS.toApply);
   const U = q(SHEET_TABS.updates);
@@ -444,9 +444,9 @@ function dashboardValues(active: string[]): Row[] {
     ['Offer', `=COUNTIF(${T}!D2:D,"Offer")+COUNTIF(${T}!D2:D,"Accepted")`, '已收 Offer · offers'],
     ['Rejected', `=COUNTIF(${T}!D2:D,"Rejected")`, '公司拒絕 · rejected'],
     ['Withdrawn', `=COUNTIF(${T}!D2:D,"Withdrawn")`, '你主動撤回 · you withdrew'],
-    ['Response rate', `=IFERROR(TEXT((${total}-COUNTIF(${T}!D2:D,"Applied"))/${total},"0.0%"),"—")`, '有回覆的申請 ÷ Total'],
+    ['Response rate', `=IFERROR(TEXT((${total}-COUNTIF(${T}!D2:D,"Applied")-COUNTIF(${T}!D2:D,"Withdrawn"))/${total},"0%"),"—")`, '公司有回覆的申請 ÷ Total（不計 Applied 及 Withdrawn）· replied ÷ all'],
     ['Follow-ups due', `=SUMPRODUCT((${T}!F2:F<>"")*(${T}!F2:F<=TEXT(TODAY(),"yyyy-mm-dd")))`, '下一步日期已到 · next step due'],
-    ['Quiet ≥ 14 days', `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=14)*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Screening"},0)))`, '超過 14 日沒有更新 · no news for 14+ days'],
+    [`Quiet ≥ ${quietDays} days`, `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=${quietDays})*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Screening"},0)))`, `超過 ${quietDays} 日沒有更新 · no news for ${quietDays}+ days`],
     ['To review', `=COUNTA(${A}!C2:C)`, 'To Apply 待決定 · jobs waiting for a decision'],
     ['New updates', `=COUNTIFS(${U}!E2:E,"<>",${U}!J2:J,"<>Applied",${U}!J2:J,"<>Dismissed")`, 'Updates 未處理 · updates to review']
   ];
@@ -1058,7 +1058,7 @@ export async function writeWorkspaceToSheets(
     body: JSON.stringify({
       valueInputOption: 'USER_ENTERED',
       data: [
-        { range: `${q(T.dashboard)}!A1`, values: dashboardValues(active) },
+        { range: `${q(T.dashboard)}!A1`, values: dashboardValues(active, data.settings.followUpUrgencyDays?.urgent || 14) },
         {
           range: `${q(T.tracker)}!I1`,
           values: [[`={"Days Since Update";ARRAYFORMULA(IF(H2:H="","",TODAY()-IFERROR(DATEVALUE(H2:H),H2:H)))}`]]
