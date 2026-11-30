@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Clock, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { ActionItem } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { openApplication } from '../applications/ApplicationDetail';
 import { label } from '../../lib/i18n/labels';
 import { formatDateBySetting } from '../../lib/config/defaults';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
 
 export const ActionsPage: React.FC = () => {
@@ -70,7 +71,6 @@ export const ActionsPage: React.FC = () => {
           <p className="text-sm text-slate-500">{t.actions.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <RefreshButton />
           <button
             type="button"
             onClick={() => setShowForm((s) => !s)}
@@ -224,7 +224,20 @@ export const ActionsPage: React.FC = () => {
                   </div>
                   <div className="mt-1 text-xs text-slate-500">
                     {t.actions.dueDate}: {formatDateBySetting(act.dueDate, data.settings.dateFormat)}
-                    {act.linkedRecordId ? ` · ${(() => { const a = activeApplications.find((x) => x.id === act.linkedRecordId); return a ? a.company : act.linkedRecordId; })()}` : ''}
+                    {act.linkedRecordId && (() => {
+                      const iv = data.interviews.find((x) => x.id === act.linkedRecordId);
+                      const a = activeApplications.find((x) => x.id === (iv?.linkedApplicationId ?? act.linkedRecordId));
+                      return a ? (
+                        <>
+                          {' · '}
+                          <button type="button" onClick={() => openApplication(a.id)} className="font-medium text-indigo-600 hover:underline">
+                            {a.company}
+                          </button>
+                        </>
+                      ) : (
+                        ` · ${act.linkedRecordId}`
+                      );
+                    })()}
                   </div>
                 </div>
 

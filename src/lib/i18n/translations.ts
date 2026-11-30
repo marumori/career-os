@@ -267,7 +267,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
     audit: {
       title: '審計紀錄 (Sync & Audit Log)',
-      subtitle: '記錄所有實際資料讀取、新增、修改、軟刪除、手動 Refresh 與匯出操作。純頁面切換不會寫入紀錄。',
+      subtitle: '記錄開啟、重新整理、新增、修改、刪除、同步、匯出及失敗操作。不記錄 CV、訊息內容、Token 或 API Key。連接 Google 後，改動紀錄會同步到 Sheet 的「Audit Log」分頁。',
       empty: '暫無審計事件。'
     }
   },
@@ -409,7 +409,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
     audit: {
       title: 'Sync & Audit Log',
-      subtitle: 'Logs actual READ, CREATE, UPDATE, DELETE, manual REFRESH, and EXPORT events. UI navigation is never logged.',
+      subtitle: 'Every open, refresh, create, update, delete, sync, export and failure. CV text, messages, tokens and API keys are never logged. With Google connected, change history is also kept in the sheet\'s "Audit Log" tab.',
       empty: 'No audit events recorded yet.'
     }
   }

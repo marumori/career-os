@@ -30,7 +30,7 @@ import {
   WorkspaceData,
   WorkspaceSettings
 } from '../../types';
-import { generateRecordId } from '../ids/idGenerator';
+import { generateRecordId, stableRecordId } from '../ids/idGenerator';
 import { getValidAccessToken, saveGoogleConnection } from './oauth';
 import { pullWorkspaceFromSheets as readLegacyWorkspace } from './sheetsLegacy';
 export { appendPatrolLogToSheets } from './sheetsLegacy';
@@ -46,6 +46,7 @@ export const SHEET_TABS = {
   interviews: 'Interviews',
   history: 'Status History',
   patrol: 'Patrol Log',
+  audit: 'Audit Log',
   system: '_CareerOS'
 } as const;
 
@@ -60,6 +61,7 @@ export const SHEET_HEADERS = {
   interviews: ['ID', 'Application ID', 'Company', 'Job Title', 'Round', 'Type', 'Date', 'Status', 'Notes / Feedback'],
   history: ['Date', 'ID', 'Company', 'From', 'To', 'Source', 'Detail'],
   patrol: ['Run At', 'Result', 'Checked', 'Not Checked', 'Changes', 'Summary'],
+  audit: ['Audit ID', 'Time', 'Actor', 'Type', 'Action', 'Module', 'Record ID', 'Result', 'Error', 'Before', 'After', 'Correlation'],
   system: ['key', 'value']
 };
 
@@ -381,9 +383,51 @@ function historyFromAudit(logs: AuditEvent[], apps: Application[]): Row[] {
   return rows;
 }
 
+// ------------------------------------------------------------- audit log
+
+/** Change history kept in the sheet, so it survives a cleared browser and is shared by your devices. READ events stay local. */
+const MAX_SHEET_AUDIT_ROWS = 2000;
+
+function auditRow(e: AuditEvent): Row {
+  return [
+    e.auditId, e.timestamp, e.actor, e.eventType, e.action, e.module, s(e.recordId), e.result, s(e.errorCode),
+    e.beforeMetadata ? JSON.stringify(e.beforeMetadata) : '', e.afterMetadata ? JSON.stringify(e.afterMetadata) : '', e.correlationId
+  ];
+}
+
+function auditFromRows(values: Row[] | undefined): AuditEvent[] {
+  const json = (v: string) => {
+    if (!v) return undefined;
+    try {
+      return JSON.parse(v) as Record<string, unknown>;
+    } catch {
+      return undefined;
+    }
+  };
+  return rowsToRecords(values)
+    .filter((r) => r['Audit ID'] && r['Time'])
+    .map((r) => ({
+      auditId: r['Audit ID'],
+      timestamp: r['Time'],
+      actor: (r['Actor'] || 'user') as AuditEvent['actor'],
+      eventType: (r['Type'] || 'SYSTEM') as AuditEvent['eventType'],
+      action: r['Action'],
+      module: (r['Module'] || 'overview') as AuditEvent['module'],
+      recordId: r['Record ID'] || undefined,
+      operation: r['Action'],
+      result: r['Result'] === 'ERROR' ? 'ERROR' : 'SUCCESS',
+      dataSource: 'google_sheets',
+      correlationId: r['Correlation'],
+      beforeMetadata: json(r['Before']),
+      afterMetadata: json(r['After']),
+      errorCode: r['Error'] || undefined,
+      schemaVersion: '1.0.0'
+    }));
+}
+
 // ------------------------------------------------------- dashboard formulas
 
-function dashboardValues(active: string[]): Row[] {
+function dashboardValues(active: string[], quietDays = 14): Row[] {
   const T = q(SHEET_TABS.tracker);
   const A = q(SHEET_TABS.toApply);
   const U = q(SHEET_TABS.updates);
@@ -400,9 +444,9 @@ function dashboardValues(active: string[]): Row[] {
     ['Offer', `=COUNTIF(${T}!D2:D,"Offer")+COUNTIF(${T}!D2:D,"Accepted")`, '已收 Offer · offers'],
     ['Rejected', `=COUNTIF(${T}!D2:D,"Rejected")`, '公司拒絕 · rejected'],
     ['Withdrawn', `=COUNTIF(${T}!D2:D,"Withdrawn")`, '你主動撤回 · you withdrew'],
-    ['Response rate', `=IFERROR(TEXT((${total}-COUNTIF(${T}!D2:D,"Applied"))/${total},"0.0%"),"—")`, '有回覆的申請 ÷ Total'],
+    ['Response rate', `=IFERROR(TEXT((${total}-COUNTIF(${T}!D2:D,"Applied")-COUNTIF(${T}!D2:D,"Withdrawn"))/${total},"0%"),"—")`, '公司有回覆的申請 ÷ Total（不計 Applied 及 Withdrawn）· replied ÷ all'],
     ['Follow-ups due', `=SUMPRODUCT((${T}!F2:F<>"")*(${T}!F2:F<=TEXT(TODAY(),"yyyy-mm-dd")))`, '下一步日期已到 · next step due'],
-    ['Quiet ≥ 14 days', `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=14)*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Screening"},0)))`, '超過 14 日沒有更新 · no news for 14+ days'],
+    [`Quiet ≥ ${quietDays} days`, `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=${quietDays})*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Screening"},0)))`, `超過 ${quietDays} 日沒有更新 · no news for ${quietDays}+ days`],
     ['To review', `=COUNTA(${A}!C2:C)`, 'To Apply 待決定 · jobs waiting for a decision'],
     ['New updates', `=COUNTIFS(${U}!E2:E,"<>",${U}!J2:J,"<>Applied",${U}!J2:J,"<>Dismissed")`, 'Updates 未處理 · updates to review']
   ];
@@ -412,7 +456,7 @@ function dashboardValues(active: string[]): Row[] {
 
 const CHUNK = 40000;
 
-interface Snapshot {
+export interface Snapshot {
   opportunities?: Opportunity[];
   applications?: Application[];
   actions?: ActionItem[];
@@ -459,6 +503,26 @@ function parseSnapshot(rows: Row[] | undefined): Snapshot | null {
   return snap as Snapshot;
 }
 
+// ------------------------------------------------- change detection
+
+/** Tabs that people or their AI patrol edit by hand. */
+const EDITABLE_TABS = [SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews] as const;
+
+/** Thrown when the sheet changed between Career OS reading it and writing it back. Sync again. */
+export class SheetChangedError extends Error {
+  constructor() {
+    super('The Google Sheet changed while Career OS was syncing. Syncing again.');
+    this.name = 'SheetChangedError';
+  }
+}
+
+function fingerprint(values: (Row[] | undefined)[]): string {
+  const json = JSON.stringify(values.map((v) => (v ?? []).map((r) => r.map((c) => s(c)))));
+  let h = 5381;
+  for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
+  return `${json.length}:${h >>> 0}`;
+}
+
 // ----------------------------------------------------------- read changes
 
 export interface SheetChanges {
@@ -478,6 +542,10 @@ export interface SheetChanges {
   newUpdates: EvidenceInboxItem[];
   history: Row[];
   syncedAt: string;
+  /** What the hand-editable tabs looked like when read, so a write can detect edits made meanwhile. */
+  fingerprint: string;
+  /** Audit events stored in the sheet (from all your devices). */
+  audit: AuditEvent[];
 }
 
 function rowsToRecords(values: Row[] | undefined): Record<string, string>[] {
@@ -506,28 +574,54 @@ function toIso(v: string, fallback: string): string {
   return Number.isNaN(d.getTime()) ? fallback : d.toISOString();
 }
 
-/** Best-effort company match, shared with the Updates page. */
+const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** True when `name` appears in `text` as whole words ("HSBC" is in "HSBC has", not in "HSBCnet"). */
+export function containsWords(text: string, name: string): boolean {
+  const n = norm(name);
+  if (!n) return false;
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(n)}($|[^\\p{L}\\p{N}])`, 'u').test(norm(text));
+}
+
+/**
+ * Company match, shared with the Updates page. Returns nothing when it is not
+ * sure (two different applications fit equally well), so a status is never
+ * written to the wrong application.
+ */
 export function matchApplication(company: string, role: string, apps: Application[]): Application | undefined {
   const c = norm(company);
   if (!c) return undefined;
-  const candidates = apps.filter((a) => !a.deletedAt && (norm(a.company).includes(c) || c.includes(norm(a.company))));
+  const live = apps.filter((a) => !a.deletedAt && a.company);
+  let candidates = live.filter((a) => norm(a.company) === c);
+  if (candidates.length === 0) candidates = live.filter((a) => containsWords(company, a.company) || containsWords(a.company, company));
+  if (candidates.length > 1) {
+    // Prefer the most specific company name ("HSBC Life" over "HSBC" when the text says "HSBC Life").
+    const longest = Math.max(...candidates.map((a) => (containsWords(company, a.company) ? a.company.length : 0)));
+    if (longest > 0) candidates = candidates.filter((a) => containsWords(company, a.company) && a.company.length === longest);
+  }
   if (candidates.length <= 1) return candidates[0];
   const r = norm(role);
-  return candidates.find((a) => r && (norm(a.jobTitle).includes(r) || r.includes(norm(a.jobTitle)))) ?? candidates[0];
+  const byRole = r ? candidates.filter((a) => norm(a.jobTitle).includes(r) || r.includes(norm(a.jobTitle))) : [];
+  return byRole.length === 1 ? byRole[0] : undefined;
 }
 
 /**
  * Read the sheet and work out what changed there since Career OS last wrote it.
  * Returns full records ready for localWorkspace.mergeFromRemote.
  */
-export async function readSheetChanges(spreadsheetId: string, local: WorkspaceData): Promise<SheetChanges> {
+export async function readSheetChanges(
+  spreadsheetId: string,
+  local: WorkspaceData,
+  /** Called with the sheet's stored copy before merging; may return a re-keyed local workspace. */
+  reconcile?: (snapshot: Snapshot) => WorkspaceData | void
+): Promise<SheetChanges> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
-  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history];
+  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history, SHEET_TABS.audit];
   const query = tabs.map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`).join('&');
   const res = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
     `${SHEETS_API}/${spreadsheetId}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE`
   );
-  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV] = (res.valueRanges ?? []).map((r) => r.values);
+  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV] = (res.valueRanges ?? []).map((r) => r.values);
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
 
@@ -541,6 +635,7 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
       /* legacy tabs unreadable; carry on with the new layout */
     }
   }
+  if (reconcile) local = reconcile(snap) ?? local;
   const last = snap.lastRows ?? {};
 
   // Work on copies that start from the newest of (local, snapshot) per id.
@@ -568,12 +663,12 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
   const H = SHEET_HEADERS.tracker;
   for (const r of rowsToRecords(trackerV)) {
     const row = H.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('APP', ['tracker', r['Company'], r['Job Title'], r['Applied Date']]);
     let app = id ? apps.get(id) : undefined;
     const prevRow = id ? last.tracker?.[id] : undefined;
     if (!app) {
       if (!r['Company'] && !r['Job Title']) continue;
-      const newId = id && /^APP-/.test(id) ? id : generateRecordId('APP');
+      const newId = id && /^APP-/.test(id) ? id : stableRecordId('APP', ['tracker', r['Company'], r['Job Title'], r['Applied Date']]);
       app = {
         id: newId,
         company: r['Company'],
@@ -657,14 +752,14 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
   const TA = SHEET_HEADERS.toApply;
   for (const r of rowsToRecords(toApplyV)) {
     const row = TA.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('OPP', ['toApply', r['Company'], r['Job Title'], r['Job Link']]);
     let opp = id ? opps.get(id) : undefined;
     const prevRow = id ? last.toApply?.[id] : undefined;
     const decision = norm(r['Decision']);
     if (!opp) {
       if (!r['Company'] && !r['Job Title']) continue;
       opp = {
-        id: id && /^OPP-/.test(id) ? id : generateRecordId('OPP'),
+        id: id && /^OPP-/.test(id) ? id : stableRecordId('OPP', ['toApply', r['Company'], r['Job Title'], r['Job Link']]),
         company: r['Company'],
         jobTitle: r['Job Title'],
         opportunityType: 'Permanent',
@@ -732,7 +827,7 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
   const appList = () => Array.from(apps.values());
   for (const r of rowsToRecords(updatesV)) {
     const row = UH.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('EVI', ['updates', r['Received'], r['Source'], r['From'], r['Subject'], r['Company'], r['Excerpt']]);
     const existing = id ? upds.get(id) : undefined;
     const prevRow = id ? last.updates?.[id] : undefined;
     const review = norm(r['Review']);
@@ -740,7 +835,7 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
       if (!r['Subject'] && !r['Excerpt'] && !r['Company']) continue;
       const matched = (r['Matched ID'] && apps.get(r['Matched ID'])) || matchApplication(r['Company'], r['Role'], appList());
       const item: EvidenceInboxItem = {
-        id: id && /^EVI-/.test(id) ? id : generateRecordId('EVI'),
+        id: id && /^EVI-/.test(id) ? id : stableRecordId('EVI', ['updates', r['Received'], r['Source'], r['From'], r['Subject'], r['Company'], r['Excerpt']]),
         sourceChannel: (UPDATE_SOURCES.includes(r['Source']) ? r['Source'] : 'AI Patrol') as EvidenceInboxItem['sourceChannel'],
         sender: r['From'] || r['Source'] || 'AI Patrol',
         subjectOrTitle: r['Subject'] || `${r['Company']} update`,
@@ -770,14 +865,14 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
   const IH = SHEET_HEADERS.interviews;
   for (const r of rowsToRecords(interviewsV)) {
     const row = IH.map((h) => r[h] ?? '');
-    const id = r['ID'];
+    const id = r['ID'] || stableRecordId('INT', ['interviews', r['Company'], r['Round'], r['Date']]);
     const existing = id ? ints.get(id) : undefined;
     const prevRow = id ? last.interviews?.[id] : undefined;
     if (!existing) {
       if (!r['Company']) continue;
       const app = (r['Application ID'] && apps.get(r['Application ID'])) || matchApplication(r['Company'], r['Job Title'], appList());
       const rec: InterviewRecord = {
-        id: id && /^INT-/.test(id) ? id : generateRecordId('INT'),
+        id: id && /^INT-/.test(id) ? id : stableRecordId('INT', ['interviews', r['Company'], r['Round'], r['Date']]),
         linkedApplicationId: app?.id,
         company: r['Company'],
         jobTitle: r['Job Title'] || s(app?.jobTitle),
@@ -824,7 +919,9 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
     sheetEdits,
     newUpdates,
     history: [...rowsToRecords(historyV).map((r) => SHEET_HEADERS.history.map((h) => r[h] ?? '')), ...historyAdds],
-    syncedAt: now
+    syncedAt: now,
+    fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV]),
+    audit: auditFromRows(auditV)
   };
 }
 
@@ -833,7 +930,11 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
 export async function writeWorkspaceToSheets(
   spreadsheetId: string,
   data: WorkspaceData,
-  existingHistory: Row[] = []
+  existingHistory: Row[] = [],
+  /** From readSheetChanges: abort if the hand-editable tabs changed since then. */
+  expectedFingerprint?: string,
+  /** Audit rows already in the sheet, kept alongside this device's events. */
+  existingAudit: AuditEvent[] = []
 ): Promise<SyncResult> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
   const live = <T extends { deletedAt?: string | null }>(xs: T[] | undefined) => (xs ?? []).filter((x) => !x.deletedAt);
@@ -883,12 +984,41 @@ export async function writeWorkspaceToSheets(
   };
 
   const T = SHEET_TABS;
-  await sheetsFetch(`${SHEETS_API}/${spreadsheetId}/values:batchClear`, {
-    method: 'POST',
-    body: JSON.stringify({
-      ranges: [T.dashboard, T.tracker, T.toApply, T.updates, T.interviews, T.history, T.system].map((t) => `${q(t)}!A:Z`)
-    })
+
+  // Read the current size of every tab we rewrite. The editable tabs are read in
+  // full: if someone (or the AI patrol) changed them since readSheetChanges, stop
+  // and let the caller sync again instead of overwriting their rows.
+  const sizeTabs = [...EDITABLE_TABS, T.history, T.system, T.audit] as string[];
+  const current = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
+    `${SHEETS_API}/${spreadsheetId}/values:batchGet?${sizeTabs
+      .map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`)
+      .join('&')}&valueRenderOption=FORMATTED_VALUE`
+  );
+  const currentValues = (current.valueRanges ?? []).map((r) => r.values ?? []);
+  if (expectedFingerprint && fingerprint(currentValues.slice(0, EDITABLE_TABS.length)) !== expectedFingerprint) {
+    throw new SheetChangedError();
+  }
+  const prevSize = new Map<string, { rows: number; cols: number }>();
+  sizeTabs.forEach((t, i) => {
+    const v = currentValues[i];
+    prevSize.set(t, { rows: v.length, cols: v.reduce((m, r) => Math.max(m, r.length), 0) });
   });
+
+  /**
+   * Overwrite a tab in place: new rows first, then blank rows and cells over
+   * anything left from the previous write. Nothing is cleared first, so a failed
+   * write leaves the last good copy in the sheet.
+   */
+  const padded = (tab: string, rows: Row[], startCol = 0, endCol?: number): Row[] => {
+    const prev = prevSize.get(tab) ?? { rows: 0, cols: 0 };
+    const width = Math.max(
+      rows.reduce((m, r) => Math.max(m, r.length), 0),
+      endCol !== undefined ? endCol - startCol : prev.cols - startCol
+    );
+    const out = rows.map((r) => [...r, ...Array(Math.max(0, width - r.length)).fill('')]);
+    while (out.length < prev.rows) out.push(Array(width).fill(''));
+    return out;
+  };
 
   // Tracker column I ("Days Since Update") is one array formula, so data goes in two blocks around it.
   const trackerLeft = [SHEET_HEADERS.tracker.slice(0, 8), ...trackerRows.map((r) => r.slice(0, 8))];
@@ -899,14 +1029,25 @@ export async function writeWorkspaceToSheets(
     body: JSON.stringify({
       valueInputOption: 'RAW',
       data: [
-        { range: `${q(T.tracker)}!A1`, values: trackerLeft },
-        { range: `${q(T.tracker)}!J1`, values: trackerRight },
-        { range: `${q(T.toApply)}!A1`, values: [SHEET_HEADERS.toApply, ...toApplyRows] },
-        { range: `${q(T.updates)}!A1`, values: [SHEET_HEADERS.updates, ...updateRows] },
-        { range: `${q(T.interviews)}!A1`, values: [SHEET_HEADERS.interviews, ...interviewRows] },
-        { range: `${q(T.history)}!A1`, values: [SHEET_HEADERS.history, ...historyRows] },
+        { range: `${q(T.tracker)}!A1`, values: padded(T.tracker, trackerLeft, 0, 8) },
+        { range: `${q(T.tracker)}!J1`, values: padded(T.tracker, trackerRight, 9, SHEET_HEADERS.tracker.length) },
+        { range: `${q(T.toApply)}!A1`, values: padded(T.toApply, [SHEET_HEADERS.toApply, ...toApplyRows]) },
+        { range: `${q(T.updates)}!A1`, values: padded(T.updates, [SHEET_HEADERS.updates, ...updateRows]) },
+        { range: `${q(T.interviews)}!A1`, values: padded(T.interviews, [SHEET_HEADERS.interviews, ...interviewRows]) },
+        { range: `${q(T.history)}!A1`, values: padded(T.history, [SHEET_HEADERS.history, ...historyRows]) },
         { range: `${q(T.patrol)}!A1`, values: [SHEET_HEADERS.patrol] },
-        { range: `${q(T.system)}!A1`, values: snapshotRows(snap) }
+        { range: `${q(T.system)}!A1`, values: padded(T.system, snapshotRows(snap)) },
+        {
+          range: `${q(T.audit)}!A1`,
+          values: padded(T.audit, [
+            SHEET_HEADERS.audit,
+            ...Array.from(new Map([...existingAudit, ...data.auditLogs].map((e) => [e.auditId, e])).values())
+              .filter((e) => e.eventType !== 'READ')
+              .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+              .slice(0, MAX_SHEET_AUDIT_ROWS)
+              .map(auditRow)
+          ])
+        }
       ]
     })
   });
@@ -917,7 +1058,7 @@ export async function writeWorkspaceToSheets(
     body: JSON.stringify({
       valueInputOption: 'USER_ENTERED',
       data: [
-        { range: `${q(T.dashboard)}!A1`, values: dashboardValues(active) },
+        { range: `${q(T.dashboard)}!A1`, values: dashboardValues(active, data.settings.followUpUrgencyDays?.urgent || 14) },
         {
           range: `${q(T.tracker)}!I1`,
           values: [[`={"Days Since Update";ARRAYFORMULA(IF(H2:H="","",TODAY()-IFERROR(DATEVALUE(H2:H),H2:H)))}`]]

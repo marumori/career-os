@@ -24,7 +24,8 @@ import { ModuleId } from '../types';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { LocalWorkspaceBanner } from './LocalWorkspaceBanner';
 import { FeedbackHost } from './Feedback';
-import { ErrorBanner } from './StateViews';
+import { ApplicationDetailHost } from '../modules/applications/ApplicationDetail';
+import { ErrorBanner, RefreshButton } from './StateViews';
 
 interface LayoutProps {
   activeModule: ModuleId;
@@ -236,6 +237,7 @@ export const Layout: React.FC<LayoutProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <RefreshButton />
             <button
               type="button"
               onClick={toggleLanguage}
@@ -250,7 +252,7 @@ export const Layout: React.FC<LayoutProps> = ({
         </header>
 
         <main key={activeModule} className="mx-auto w-full max-w-6xl flex-1 animate-[pageIn_.18s_ease-out] px-4 pb-6 pt-4 sm:p-6">
-          {activeModule === 'overview' && <LocalWorkspaceBanner />}
+          <LocalWorkspaceBanner showNudge={activeModule === 'overview'} />
           {errorMessage && <ErrorBanner message={errorMessage} onRetry={refresh} />}
           {children}
         </main>
@@ -344,6 +346,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
       )}
+      <ApplicationDetailHost />
       <FeedbackHost />
     </div>
   );

@@ -15,10 +15,12 @@ import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { evaluateJobAtsFit } from '../../lib/ats/atsEngine';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 import { REVIEW_JOB_KEY } from '../cvreview/JobDescriptionInput';
 import { LinkedInPanel } from './LinkedInPanel';
 import { confirmSheet, toast } from '../../components/Feedback';
+import { resolveDuplicate } from '../../components/duplicateFlow';
+import { findApplicationDuplicate, findOpportunityDuplicate, OPPORTUNITY_MERGE_KEYS } from '../../lib/duplicates/duplicates';
 
 function formatHongKongTimestamp(): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -46,6 +48,7 @@ export const OpportunitiesPage: React.FC = () => {
     updateOpportunity,
     deleteOpportunity,
     createApplication,
+    updateApplication,
     recordPatrolLog
   } = useWorkspace();
 
@@ -175,15 +178,33 @@ export const OpportunitiesPage: React.FC = () => {
     }, 30);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.company.trim() || !form.jobTitle.trim()) return;
     if (editingId) {
       updateOpportunity(editingId, form);
       toast(isZh ? '已儲存' : 'Saved');
     } else {
-      createOpportunity(form);
-      toast(isZh ? '已加入職位' : 'Job added');
+      const match = findOpportunityDuplicate(form, activeOpportunities);
+      const out = await resolveDuplicate({
+        match,
+        incoming: form,
+        keys: OPPORTUNITY_MERGE_KEYS,
+        module: 'opportunities',
+        isZh,
+        title: ['This job is already saved', '這個職位已儲存']
+      });
+      if (out.action === 'cancel') return;
+      if (out.action === 'open' && match) {
+        setTab('all');
+        setQuery(match.record.company);
+      } else if (out.action === 'merged' && match) {
+        updateOpportunity(match.record.id, out.patch as Partial<Opportunity>);
+        toast(isZh ? '已合併到已儲存的職位' : 'Merged into the saved job');
+      } else {
+        createOpportunity(out.action === 'create' && out.duplicateOf ? { ...form, notes: [form.notes, `Possible duplicate of ${out.duplicateOf}`].filter(Boolean).join('\n') } : form);
+        toast(isZh ? '已加入職位' : 'Job added');
+      }
     }
     setShowForm(false);
     resetForm();
@@ -196,6 +217,14 @@ export const OpportunitiesPage: React.FC = () => {
       confirmLabel: isZh ? '是，已申請' : 'Yes, I applied'
     });
     if (!ok) return;
+    const existingApp = findApplicationDuplicate({ company: opp.company, jobTitle: opp.jobTitle, linkedOpportunityId: opp.id, requisitionId: opp.requisitionId }, activeApplications);
+    if (existingApp) {
+      // Already tracked (e.g. added by hand on the Applications page): link it instead of making a second one.
+      updateOpportunity(opp.id, { status: 'Applied', linkedApplicationId: existingApp.record.id });
+      if (!existingApp.record.linkedOpportunityId) updateApplication(existingApp.record.id, { linkedOpportunityId: opp.id }, false);
+      toast(isZh ? `已連結到現有申請 ${existingApp.record.id}` : `Linked to your existing application ${existingApp.record.id}`);
+      return;
+    }
     const primaryCv = data.cvVersions.find((c) => !c.deletedAt && c.isPrimary);
     const inferredChannel =
       opp.jobSource === 'LinkedIn' || opp.jobSource === 'JobsDB'
@@ -265,7 +294,6 @@ export const OpportunitiesPage: React.FC = () => {
           <p className="text-sm text-slate-500">{t.opportunities.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <RefreshButton />
           <button
             type="button"
             onClick={() => (showAdd ? setShowAdd(false) : openAdd())}

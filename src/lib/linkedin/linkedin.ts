@@ -1,4 +1,5 @@
-import { CareerProfile } from '../../types';
+import { findOpportunityDuplicate } from '../duplicates/duplicates';
+import { CareerProfile, Opportunity } from '../../types';
 import { evaluateJobAtsFit } from '../ats/atsEngine';
 import { localWorkspace } from '../storage/localWorkspace';
 
@@ -51,19 +52,14 @@ export interface BulkJob {
 }
 
 export function importLinkedInJobs(jobs: BulkJob[]): { added: number; skipped: number } {
-  const current = localWorkspace.loadAll('init');
+  const current = localWorkspace.loadAll();
   const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions[0];
   const profile: CareerProfile = {
     ...current.careerProfile,
     atsKeywords:
       primary?.atsKeywords && primary.atsKeywords.length > 0 ? primary.atsKeywords : current.careerProfile.atsKeywords
   };
-  const existing = new Set<string>();
-  for (const o of current.opportunities) {
-    if (o.deletedAt) continue;
-    if (o.requisitionId) existing.add(o.requisitionId.toLowerCase());
-    existing.add(`${o.company.toLowerCase()}::${o.jobTitle.toLowerCase()}`);
-  }
+  const seen: Opportunity[] = current.opportunities.filter((o) => !o.deletedAt);
   let added = 0;
   let skipped = 0;
   for (const j of jobs) {
@@ -71,14 +67,15 @@ export function importLinkedInJobs(jobs: BulkJob[]): { added: number; skipped: n
     const company = String(j.c ?? '').slice(0, 200).trim() || 'LinkedIn Employer';
     if (!title) continue;
     const reqId = j.id ? `LI-${String(j.id).replace(/\D/g, '')}` : undefined;
-    if ((reqId && existing.has(reqId.toLowerCase())) || existing.has(`${company.toLowerCase()}::${title.toLowerCase()}`)) {
+    const url0 = j.u && /^https:\/\/www\.linkedin\.com\//.test(j.u) ? j.u : undefined;
+    if (findOpportunityDuplicate({ company, jobTitle: title, requisitionId: reqId, canonicalUrl: url0 }, seen)) {
       skipped += 1;
       continue;
     }
     const location = String(j.l ?? '').slice(0, 120).trim() || profile.preferredLocation || '';
     const fit = evaluateJobAtsFit({ jobTitle: title, company, location }, profile);
-    const url = j.u && /^https:\/\/www\.linkedin\.com\//.test(j.u) ? j.u : undefined;
-    localWorkspace.createOpportunity({
+    const url = url0;
+    seen.push(localWorkspace.createOpportunity({
       company,
       jobTitle: title,
       opportunityType: current.settings.opportunityTypes[0] ?? 'Permanent',
@@ -92,9 +89,7 @@ export function importLinkedInJobs(jobs: BulkJob[]): { added: number; skipped: n
       atsMissingKeywords: fit.missingKeywords,
       atsBenchmarks: fit.benchmarkTags,
       notes: `[公開推論] LinkedIn search card · ATS Fit ${fit.score}/100 (title-only, open JD for full check) · ${fit.rationale}`
-    });
-    if (reqId) existing.add(reqId.toLowerCase());
-    existing.add(`${company.toLowerCase()}::${title.toLowerCase()}`);
+    }));
     added += 1;
   }
   return { added, skipped };
@@ -152,7 +147,7 @@ export function guessFromJobUrl(raw: string): { source: string; title: string; c
 }
 
 export function saveSingleJob(input: SingleJobInput): { status: 'added' | 'duplicate'; score?: number; id?: string } {
-  const current = localWorkspace.loadAll('init');
+  const current = localWorkspace.loadAll();
   const primary = current.cvVersions.find((c) => !c.deletedAt && c.isPrimary) ?? current.cvVersions.find((c) => !c.deletedAt);
   const profile: CareerProfile = {
     ...current.careerProfile,
@@ -162,13 +157,10 @@ export function saveSingleJob(input: SingleJobInput): { status: 'added' | 'dupli
   const company = (input.company.trim() || 'Unknown company').slice(0, 200);
   const url = (input.url || '').trim().split('?')[0];
   const liId = (input.linkedInId || /\/jobs\/view\/(\d+)/.exec(url)?.[1] || '').replace(/\D/g, '');
-  const dup = current.opportunities.find(
-    (o) =>
-      !o.deletedAt &&
-      ((liId && o.requisitionId?.toLowerCase() === `li-${liId}`) ||
-        (url && o.canonicalUrl?.split('?')[0].toLowerCase() === url.toLowerCase()) ||
-        (o.company.toLowerCase() === company.toLowerCase() && o.jobTitle.toLowerCase() === title.toLowerCase()))
-  );
+  const dup = findOpportunityDuplicate(
+    { company, jobTitle: title, requisitionId: liId ? `LI-${liId}` : undefined, canonicalUrl: url },
+    current.opportunities
+  )?.record;
   const description = (input.description || '').trim().slice(0, 8000);
   if (dup) {
     if (description && !dup.jobDescription) localWorkspace.updateOpportunity(dup.id, { jobDescription: description });

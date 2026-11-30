@@ -3,6 +3,8 @@ import { BellRing, CheckCircle2, ChevronDown, ClipboardPaste, RefreshCw, Sparkle
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { toast } from '../../components/Feedback';
+import { resolveDuplicate } from '../../components/duplicateFlow';
+import { findUpdateDuplicate } from '../../lib/duplicates/duplicates';
 import { EvidenceInboxItem } from '../../types';
 import { canRunInApp, readAiSettings, runAiPrompt } from '../../lib/ai/providers';
 import {
@@ -24,11 +26,13 @@ export const EvidenceInboxPage: React.FC = () => {
   const {
     activeEvidenceInbox,
     activeApplications,
+    activeContacts,
     createEvidenceInboxItem,
     updateEvidenceInboxItem,
     deleteEvidenceInboxItem,
     updateApplication,
     createInterview,
+    linkContactFromSender,
     pullFromGoogleSheets,
     googleConnection,
     isSyncing,
@@ -59,14 +63,33 @@ export const EvidenceInboxPage: React.FC = () => {
   const readMessage = async () => {
     if (!text.trim()) return;
     setReadError(null);
-    const rules = extractUpdateFromText(text, activeApplications, isZh);
+    const match = findUpdateDuplicate(text, activeEvidenceInbox);
+    if (match) {
+      const out = await resolveDuplicate({
+        match,
+        incoming: {},
+        keys: [],
+        module: 'evidence',
+        isZh,
+        title: ['Already in your updates', '已在你的求職動態內'],
+        existingLabel: `${match.record.subjectOrTitle} · ${new Date(match.record.receivedAt).toLocaleDateString(isZh ? 'zh-HK' : 'en-GB')}`
+      });
+      if (out.action === 'cancel') return;
+      if (out.action === 'open') {
+        if (!['Unreviewed', 'Matched', 'Conflict'].includes(match.record.status)) setShowDone(true);
+        setText('');
+        window.setTimeout(() => document.getElementById(`upd-${match.record.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+        return;
+      }
+    }
+    const rules = extractUpdateFromText(text, activeApplications, isZh, activeContacts);
     if (!aiReady) {
       setDraft(rules);
       return;
     }
     setReading(true);
     try {
-      const out = await runAiPrompt(UPDATE_EXTRACT_SYSTEM, buildUpdateExtractPrompt(text, activeApplications, data.settings.applicationStatuses));
+      const out = await runAiPrompt(UPDATE_EXTRACT_SYSTEM, buildUpdateExtractPrompt(text, activeApplications, data.settings.applicationStatuses), readAiSettings(), 'update.extract');
       const ai = parseExtractJson(out);
       const valid = ai?.matchedApplicationId && appById(ai.matchedApplicationId) ? ai.matchedApplicationId : rules.matchedApplicationId;
       setDraft({ ...rules, ...(ai ?? {}), matchedApplicationId: valid, why: ai?.why || rules.why } as ExtractedUpdate);
@@ -97,6 +120,7 @@ export const EvidenceInboxPage: React.FC = () => {
       confirmedAt: willApply ? new Date().toISOString() : null
     });
     if (willApply && app) updateApplication(app.id, { status: draft.suggestedStatus });
+    const person = app && draft.sender ? linkContactFromSender(draft.sender, app.id) : null;
     const iv = draft.interview;
     if (iv && addInterview && app) {
       createInterview({
@@ -112,11 +136,12 @@ export const EvidenceInboxPage: React.FC = () => {
       });
     }
     toast(
-      iv && addInterview && app
+      (iv && addInterview && app
         ? L(`Saved. Interview added for ${fmtWhen(iv.scheduledAt)}.`, `已儲存，並加入 ${fmtWhen(iv.scheduledAt)} 的面試。`)
         : willApply
           ? L(`Saved. ${app?.company} is now ${draft.suggestedStatus}.`, `已儲存，${app?.company} 已改為「${label(draft.suggestedStatus, true)}」。`)
-          : L('Saved to review later.', '已儲存，稍後處理。')
+          : L('Saved to review later.', '已儲存，稍後處理。')) +
+        (person?.created ? L(` ${person.name} added to Contacts.`, ` 已把 ${person.name} 加到聯絡人。`) : '')
     );
     setText('');
     setDraft(null);
@@ -229,7 +254,10 @@ export const EvidenceInboxPage: React.FC = () => {
                 className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               >
                 <option value="">{L('— Which application? —', '— 對應哪個申請？—')}</option>
-                {activeApplications.map((a) => (
+                {[
+                  ...activeApplications.filter((a) => draft.candidateIds?.includes(a.id)),
+                  ...activeApplications.filter((a) => !draft.candidateIds?.includes(a.id))
+                ].map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.company} · {a.jobTitle.length > 28 ? a.jobTitle.slice(0, 28) + '…' : a.jobTitle} ({label(a.status, isZh)})
                   </option>
@@ -365,8 +393,8 @@ export const EvidenceInboxPage: React.FC = () => {
           />
           <span>
             {L(
-              'When an update clearly matches one application, change its status automatically (you can undo it below).',
-              '當動態明確對應某個申請時，自動更新其狀態（可在下方復原）。'
+              'Off by default. When on, an update from your sheet that matches exactly one application changes its status by itself (you can undo it below).',
+              '預設關閉。開啟後，Sheet 內只對應一個申請的動態會自動更新其狀態（可在下方復原）。'
             )}
           </span>
         </label>
@@ -384,7 +412,7 @@ export const EvidenceInboxPage: React.FC = () => {
           toReview.map((item) => {
             const app = appById(item.matchedApplicationId);
             return (
-              <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+              <div key={item.id} id={`upd-${item.id}`} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   {sourceBadge(item.sourceChannel)}
                   <span className="text-sm font-semibold text-slate-900">{item.subjectOrTitle}</span>
@@ -456,7 +484,7 @@ export const EvidenceInboxPage: React.FC = () => {
               {done.map((item) => {
                 const app = appById(item.matchedApplicationId);
                 return (
-                  <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                  <div key={item.id} id={`upd-${item.id}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                     {sourceBadge(item.sourceChannel)}
                     <span className="font-medium text-slate-800">{item.subjectOrTitle}</span>
                     {app && item.previousStatus && (

@@ -85,6 +85,8 @@ export interface ActionItem {
   createdAt: string;
   updatedAt: string;
   completedAt?: string | null;
+  /** Set on to-dos Career OS made by itself, e.g. "follow-up:APP-…", so it never makes them twice. */
+  autoRule?: string;
   deletedAt?: string | null;
 }
 

@@ -19,6 +19,8 @@ import { formatDateBySetting } from '../../lib/config/defaults';
 import { LoadingState } from '../../components/StateViews';
 import { readCvReviews } from '../../lib/storage/cvReviews';
 import { label } from '../../lib/i18n/labels';
+import { quietApplications } from '../../lib/automation/automation';
+import { openApplication } from '../applications/ApplicationDetail';
 
 const ACTIVE_STATUSES = ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected'];
 
@@ -39,7 +41,8 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     activeInterviews,
     activeEvidenceInbox,
     overdueActionsCount,
-    oauthConfigured
+    oauthConfigured,
+    createAction
   } = useWorkspace();
   const [showPath, setShowPath] = useState(false);
   const isZh = data.settings.language === 'zh-HK';
@@ -53,6 +56,8 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
       return false;
     }
   }, [activeEvidenceInbox]);
+
+  const quiet = useMemo(() => quietApplications(data).slice(0, 3), [data]);
 
   if (refreshState === 'loading' && data.auditLogs.length === 0) return <LoadingState />;
 
@@ -316,7 +321,7 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           </div>
           {pendingActions.length === 0 ? (
             <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
-              {L('Nothing planned. When you apply, add a follow-up date in the tracker.', '暫時沒有計劃。申請後可在追蹤表加入跟進日期。')}
+              {L('Nothing planned. A follow-up is added for you each time you apply.', '暫時沒有計劃。每次申請後，系統會自動加入跟進提醒。')}
             </p>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -332,6 +337,37 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
                 );
               })}
             </ul>
+          )}
+          {quiet.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <h3 className="text-xs font-semibold text-slate-700">{L('Quiet for a while', '一段時間沒有消息')}</h3>
+              <ul className="mt-1 divide-y divide-slate-100">
+                {quiet.map(({ app, days }) => (
+                  <li key={app.id} className="flex items-center gap-2 py-1.5 text-xs">
+                    <button type="button" onClick={() => openApplication(app.id)} className="min-w-0 flex-1 truncate text-left font-medium text-slate-800 hover:text-indigo-700">
+                      {app.company} · {app.jobTitle}
+                      <span className="ml-1 font-normal text-slate-400">{L(`${days} days`, `${days} 日`)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        createAction({
+                          title: `Follow up: ${app.jobTitle} @ ${app.company}`,
+                          actionType: 'Follow Up',
+                          priority: 'High',
+                          status: 'Pending',
+                          dueDate: new Date().toISOString().slice(0, 10),
+                          linkedRecordId: app.id
+                        })
+                      }
+                      className="min-h-[32px] shrink-0 rounded-lg bg-indigo-50 px-2 font-medium text-indigo-700"
+                    >
+                      {L('Follow up today', '今日跟進')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </section>
       </div>

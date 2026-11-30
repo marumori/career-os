@@ -15,8 +15,11 @@ const STATUS_PILL: Record<string, string> = {
   'On Hold': 'bg-amber-100 text-amber-800'
 };
 import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
+import { resolveDuplicate } from '../../components/duplicateFlow';
+import { openApplication } from './ApplicationDetail';
+import { APPLICATION_MERGE_KEYS, findApplicationDuplicate } from '../../lib/duplicates/duplicates';
 
 export const ApplicationsPage: React.FC = () => {
   const {
@@ -103,7 +106,7 @@ export const ApplicationsPage: React.FC = () => {
     setShowForm(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.company.trim() || !form.jobTitle.trim()) return;
     const payload = {
@@ -114,7 +117,25 @@ export const ApplicationsPage: React.FC = () => {
     if (editingId) {
       updateApplication(editingId, payload);
     } else {
-      createApplication(payload);
+      const match = findApplicationDuplicate(payload, activeApplications);
+      const out = await resolveDuplicate({
+        match,
+        incoming: payload,
+        keys: APPLICATION_MERGE_KEYS,
+        module: 'applications',
+        isZh,
+        title: ['You already track this application', '你已在追蹤這個申請']
+      });
+      if (out.action === 'cancel') return;
+      if (out.action === 'open' && match) setQuery(match.record.id);
+      else if (out.action === 'merged' && match) {
+        updateApplication(match.record.id, out.patch as Partial<Application>);
+        toast(isZh ? '已合併到現有申請' : 'Merged into the existing application');
+      } else {
+        createApplication(
+          out.action === 'create' && out.duplicateOf ? { ...payload, notes: [payload.notes, `Possible duplicate of ${out.duplicateOf}`].filter(Boolean).join('\n') } : payload
+        );
+      }
     }
     setShowForm(false);
     resetForm();
@@ -153,7 +174,6 @@ export const ApplicationsPage: React.FC = () => {
           <p className="text-sm text-slate-500">{t.applications.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <RefreshButton />
           <button
             type="button"
             onClick={() => {
@@ -366,8 +386,10 @@ export const ApplicationsPage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-semibold text-slate-900">{app.jobTitle}</h3>
-                  <div className="text-sm text-slate-600">{app.company}</div>
+                  <button type="button" onClick={() => openApplication(app.id)} className="block text-left">
+                    <h3 className="text-base font-semibold text-slate-900 hover:text-indigo-700">{app.jobTitle}</h3>
+                    <div className="text-sm text-slate-600">{app.company} <span className="text-xs font-medium text-indigo-600">· {isZh ? '詳情' : 'Details'} ›</span></div>
+                  </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {getUrgencyBadge(app)}

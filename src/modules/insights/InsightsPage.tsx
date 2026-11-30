@@ -1,113 +1,232 @@
-import React from 'react';
-import { BarChart3, ShieldCheck, Info } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, ChevronRight, Download, Info, X } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { label } from '../../lib/i18n/labels';
+import { downloadText } from '../../components/CopyButton';
+import { appendAuditEvent } from '../../lib/audit/auditService';
+import { openApplication } from '../applications/ApplicationDetail';
+import { applicationFacts, breakdown, BreakdownRow, factsToCsv, funnel, headlines, Period, Rate, SMALL_SAMPLE } from '../../lib/insights/insights';
+
+const pctText = (r: Rate | null | undefined) => (r && r.pct !== null ? `${r.pct}%` : '—');
 
 export const InsightsPage: React.FC = () => {
-  const { activeOpportunities, activeApplications, activeInterviews, activeActions, activeEvidenceInbox, data } = useWorkspace();
+  const { data, activeEvidenceInbox } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
+  const L = (en: string, zh: string) => (isZh ? zh : en);
+  const [period, setPeriod] = useState<Period>('all');
+  const [drill, setDrill] = useState<{ title: string; ids: string[]; jobs?: boolean } | null>(null);
 
-  const oppCount = activeOpportunities.length;
-  const appCount = activeApplications.length;
-  const intCount = activeInterviews.length;
-  const completedActions = activeActions.filter((a) => a.status === 'Completed').length;
+  const facts = useMemo(() => applicationFacts(data, period), [data, period]);
+  const stages = useMemo(() => funnel(data, facts), [data, facts]);
+  const heads = useMemo(() => headlines(data, facts), [data, facts]);
+  const byChannel = useMemo(() => breakdown(facts, (a) => a.applicationChannel), [facts]);
+  const cvName = (id?: string) => data.cvVersions.find((c) => c.id === id)?.label ?? L('No CV recorded', '未記錄 CV');
+  const byCv = useMemo(() => breakdown(facts, (a) => a.cvVersionId ?? ''), [facts]);
+  const updateSources = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of activeEvidenceInbox) m.set(e.sourceChannel, (m.get(e.sourceChannel) ?? 0) + 1);
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
+  }, [activeEvidenceInbox]);
 
-  const oppToAppRate = oppCount > 0 ? Math.round((appCount / oppCount) * 100) : 0;
-  const appToIntRate = appCount > 0 ? Math.round((intCount / appCount) * 100) : 0;
-  const actionCompletionRate = activeActions.length > 0 ? Math.round((completedActions / activeActions.length) * 100) : 0;
+  const n = facts.length;
+  const STAGE: Record<string, [string, string, string, string]> = {
+    saved: ['Saved jobs', '已儲存職位', 'Jobs you saved in Jobs.', '你在「職位」儲存的職位。'],
+    applied: ['Applied', '已申請', 'Applications in this period. The rate counts only those made from a saved job.', '此期間的申請。轉換率只計由已儲存職位發出的申請。'],
+    responded: ['Company replied', '公司有回覆', 'Status moved past Applied (not Withdrawn), or there was an interview. Same rule as the sheet Dashboard.', '狀態已不是 Applied（亦非 Withdrawn），或已有面試。與 Sheet 儀表板相同。'],
+    interviewed: ['Reached interview', '獲得面試', 'Has at least one interview that was not cancelled, or status is Interviewing / Offer / Accepted.', '最少一個未取消的面試，或狀態為面試中 / Offer / 已接受。'],
+    offer: ['Offer', 'Offer', 'Status is Offer or Accepted.', '狀態為 Offer 或已接受。']
+  };
+  const HEAD: Record<string, [string, string, string, string]> = {
+    response: ['Response rate', '回覆率', 'Company replied ÷ applications', '公司有回覆 ÷ 申請數'],
+    interview: ['Interview rate', '面試率', 'Reached interview ÷ applications', '獲得面試 ÷ 申請數'],
+    offer: ['Offer rate', 'Offer 率', 'Offer ÷ applications', 'Offer ÷ 申請數'],
+    followUps: ['Follow-ups due', '到期跟進', 'Open to-dos due today or earlier', '今日或之前到期的待辦'],
+    quiet: [`Quiet ≥ ${data.settings.followUpUrgencyDays.urgent} days`, `${data.settings.followUpUrgencyDays.urgent} 日以上無消息`, 'Applied or Screening with no activity for that long', 'Applied 或 Screening 而且一段時間沒有活動']
+  };
 
-  const statusCounts = activeApplications.reduce<Record<string, number>>((acc, a) => {
-    acc[a.status] = (acc[a.status] ?? 0) + 1;
-    return acc;
-  }, {});
+  const exportCsv = () => {
+    downloadText(`career-os-insights-${new Date().toISOString().slice(0, 10)}.csv`, factsToCsv(facts, cvName), 'text/csv');
+    appendAuditEvent({ eventType: 'EXPORT', action: 'Export insights (CSV)', module: 'insights', operation: 'insights.export', afterMetadata: { rows: facts.length, period } });
+  };
 
-  const dataQualityScore = (() => {
-    if (appCount === 0) return 100;
-    const complete = activeApplications.filter((a) => a.company && a.jobTitle && a.appliedDate && a.status).length;
-    return Math.round((complete / appCount) * 100);
-  })();
+  const SmallNote: React.FC<{ r?: Rate | null }> = ({ r }) =>
+    r?.small ? (
+      <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-700" title={L(`Fewer than ${SMALL_SAMPLE}: too few to read much into`, `少於 ${SMALL_SAMPLE} 個，樣本太少`)}>
+        <AlertTriangle className="h-3 w-3" /> {L('small sample', '樣本少')}
+      </span>
+    ) : null;
 
-  const cards = [
-    {
-      label: isZh ? '機會轉申請率' : 'Opportunity → Application Rate',
-      value: `${oppToAppRate}%`,
-      sample: `n = ${oppCount} opportunities / ${appCount} applications`,
-      definition: isZh ? '有效申請數 ÷ 有效職位機會數' : 'Active Applications divided by Active Opportunities.'
-    },
-    {
-      label: isZh ? '申請轉面試率' : 'Application → Interview Rate',
-      value: `${appToIntRate}%`,
-      sample: `n = ${appCount} applications / ${intCount} interviews`,
-      definition: isZh ? '面試輪次數 ÷ 有效申請數' : 'Active Interview records divided by Active Applications.'
-    },
-    {
-      label: isZh ? '行動完成率' : 'Action Completion Rate',
-      value: `${actionCompletionRate}%`,
-      sample: `n = ${completedActions} / ${activeActions.length} actions`,
-      definition: isZh ? '已完成行動 ÷ 全部有效行動' : 'Completed Actions divided by Total Active Actions.'
-    },
-    {
-      label: isZh ? '標準資料完整度' : 'Canonical Data Quality',
-      value: `${dataQualityScore}%`,
-      sample: `n = ${appCount} applications · ${activeEvidenceInbox.length} evidence items`,
-      definition: isZh ? '包含完整公司、職位、日期與狀態的申請比例' : 'Share of applications with complete company, title, date, and status.'
-    }
-  ];
+  const BreakdownTable: React.FC<{ title: string; rows: BreakdownRow[]; name: (k: string) => string }> = ({ title, rows, name }) => (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-xs text-slate-500">{L('No applications in this period.', '此期間沒有申請。')}</p>
+      ) : (
+        <table className="mt-2 w-full text-xs">
+          <thead>
+            <tr className="text-left text-slate-400">
+              <th className="py-1 font-medium" />
+              <th className="py-1 text-right font-medium">n</th>
+              <th className="py-1 text-right font-medium">{L('Replied', '回覆')}</th>
+              <th className="py-1 text-right font-medium">{L('Interview', '面試')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key} className="border-t border-slate-100">
+                <td className="py-1.5">
+                  <button type="button" onClick={() => setDrill({ title: name(r.key), ids: r.ids })} className="text-left font-medium text-slate-800 hover:text-indigo-700">
+                    {name(r.key)}
+                  </button>
+                  {r.n < SMALL_SAMPLE && <span className="ml-1 text-[10px] text-amber-700">·{L('small', '樣本少')}</span>}
+                </td>
+                <td className="py-1.5 text-right font-mono text-slate-600">{r.n}</td>
+                <td className="py-1.5 text-right font-mono text-slate-800">{pctText(r.response)}</td>
+                <td className="py-1.5 text-right font-mono text-slate-800">{pctText(r.interview)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+
+  const drillApps = drill && !drill.jobs ? data.applications.filter((a) => drill.ids.includes(a.id)) : [];
+  const drillJobs = drill?.jobs ? data.opportunities.filter((o) => drill.ids.includes(o.id)) : [];
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">{isZh ? '數據洞察 (Beta)' : 'Insights Beta'}</h1>
-          <p className="text-sm text-slate-500">
-            {isZh ? '完全基於標準工作空間資料計算，附指標定義、樣本數與資料品質指標。' : 'Computed strictly from canonical workspace records with metric definitions and sample sizes.'}
-          </p>
+          <h1 className="text-xl font-bold text-slate-900">{L('Insights', '數據洞察')}</h1>
+          <p className="text-sm text-slate-500">{L('How your search is going, from your own records. Tap any number to see the applications behind it.', '根據你自己的紀錄，看看求職進度。點擊任何數字可查看背後的申請。')}</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          {isZh ? '標準資料來源' : 'Canonical Data Only'}
-        </span>
+        <div className="flex items-center gap-2">
+          <select value={period} onChange={(e) => setPeriod(e.target.value as Period)} aria-label={L('Period', '期間')} className="min-h-[36px] rounded-lg border border-slate-200 px-2 text-xs">
+            <option value="all">{L('All time', '全部')}</option>
+            <option value="90">{L('Last 90 days', '最近 90 日')}</option>
+            <option value="30">{L('Last 30 days', '最近 30 日')}</option>
+          </select>
+          <button type="button" onClick={exportCsv} disabled={!n} className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            <Download className="h-3.5 w-3.5" /> CSV
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {cards.map((c) => (
-          <div key={c.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">{c.label}</span>
-              <BarChart3 className="h-4 w-4 text-indigo-500" />
-            </div>
-            <div className="text-2xl font-bold text-slate-900">{c.value}</div>
-            <div className="font-mono text-[11px] text-slate-400">{c.sample}</div>
-            <p className="flex items-start gap-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-              <Info className="h-3 w-3 shrink-0 mt-0.5 text-slate-400" />
-              {c.definition}
-            </p>
-          </div>
+      {n > 0 && n < SMALL_SAMPLE && (
+        <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          {L(`Only ${n} applications so far. Percentages move a lot with so few, so treat them as a rough guide.`, `目前只有 ${n} 個申請，百分比會大幅波動，只供參考。`)}
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {heads.map((h) => (
+          <button
+            key={h.key}
+            type="button"
+            onClick={() => setDrill({ title: L(HEAD[h.key][0], HEAD[h.key][1]), ids: h.ids })}
+            className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm hover:border-indigo-300"
+          >
+            <div className="text-[11px] font-medium text-slate-500">{L(HEAD[h.key][0], HEAD[h.key][1])}</div>
+            <div className="mt-0.5 text-2xl font-bold text-slate-900">{h.rate ? pctText(h.rate) : h.count}</div>
+            <div className="text-[10px] text-slate-400">{h.rate ? `${h.rate.num} / ${h.rate.den}` : L(HEAD[h.key][2], HEAD[h.key][3])}</div>
+            <SmallNote r={h.rate} />
+          </button>
         ))}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-        <h2 className="text-sm font-semibold text-slate-800">{isZh ? '申請狀態分佈 (Drilldown)' : 'Application Status Breakdown'}</h2>
-        {Object.keys(statusCounts).length === 0 ? (
-          <p className="text-sm text-slate-500">{isZh ? '尚無申請資料可分析。' : 'No application records available yet.'}</p>
-        ) : (
-          <div className="space-y-2">
-            {Object.entries(statusCounts).map(([status, count]) => {
-              const pct = appCount > 0 ? Math.round((count / appCount) * 100) : 0;
-              return (
-                <div key={status} className="space-y-1">
-                  <div className="flex justify-between text-xs text-slate-700">
-                    <span>{status}</span>
-                    <span className="font-mono">{count} ({pct}%)</span>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="text-sm font-semibold text-slate-800">{L('Your funnel', '求職漏斗')}</h2>
+        <ol className="mt-3 space-y-2">
+          {stages.map((s) => {
+            const top = Math.max(stages[1].count, 1);
+            const width = s.key === 'saved' ? 100 : Math.max(4, Math.round((s.count / top) * 100));
+            return (
+              <li key={s.key}>
+                <button type="button" onClick={() => setDrill({ title: L(STAGE[s.key][0], STAGE[s.key][1]), ids: s.ids, jobs: s.key === 'saved' })} className="group block w-full text-left">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-medium text-slate-800 group-hover:text-indigo-700">
+                      {L(STAGE[s.key][0], STAGE[s.key][1])} <span className="font-mono text-slate-500">{s.count}</span>
+                    </span>
+                    {s.fromPrev && (
+                      <span className="flex items-center gap-1.5 text-slate-500">
+                        <SmallNote r={s.fromPrev} />
+                        <span className="font-mono">{pctText(s.fromPrev)}</span>
+                        <span className="text-[10px] text-slate-400">{L('of previous', '較上一步')}</span>
+                      </span>
+                    )}
                   </div>
-                  <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct}%` }} />
+                  <div className="mt-1 h-2 rounded-full bg-slate-100">
+                    <div className={`h-full rounded-full ${s.key === 'saved' ? 'bg-slate-300' : 'bg-indigo-600'}`} style={{ width: `${s.count ? width : 0}%` }} />
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  <p className="mt-0.5 flex items-start gap-1 text-[10px] text-slate-400">
+                    <Info className="mt-px h-2.5 w-2.5 shrink-0" /> {L(STAGE[s.key][2], STAGE[s.key][3])}
+                  </p>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <BreakdownTable title={L('By application channel', '按申請渠道')} rows={byChannel} name={(k) => label(k, isZh)} />
+        <BreakdownTable title={L('By CV version', '按 CV 版本')} rows={byCv} name={(k) => (k === '—' ? L('No CV recorded', '未記錄 CV') : cvName(k))} />
       </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="text-sm font-semibold text-slate-800">{L('Where your updates come from', '求職動態來源')}</h2>
+        <p className="text-[11px] text-slate-400">{L('Messages saved in Job Updates, by where they arrived. This is not how you applied.', '按來源統計已儲存的訊息，並非申請渠道。')}</p>
+        {updateSources.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">{L('No updates saved yet.', '暫時未有求職動態。')}</p>
+        ) : (
+          <ul className="mt-2 flex flex-wrap gap-2 text-xs">
+            {updateSources.map(([src, c]) => (
+              <li key={src} className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
+                {label(src, isZh)} <span className="font-mono text-slate-500">{c}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {drill && (
+        <div className="fixed inset-0 z-[64] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => setDrill(null)}>
+          <div role="dialog" aria-modal="true" aria-label={drill.title} onClick={(e) => e.stopPropagation()} className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 p-4">
+              <h3 className="text-base font-semibold text-slate-900">
+                {drill.title} <span className="font-mono text-sm text-slate-400">({drill.ids.length})</span>
+              </h3>
+              <button type="button" onClick={() => setDrill(null)} aria-label={L('Close', '關閉')} className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <ul className="divide-y divide-slate-100 overflow-y-auto px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+              {drill.ids.length === 0 && <li className="p-4 text-center text-xs text-slate-500">{L('Nothing here.', '沒有紀錄。')}</li>}
+              {drillApps.map((a) => (
+                <li key={a.id}>
+                  <button type="button" onClick={() => { setDrill(null); openApplication(a.id); }} className="flex min-h-[48px] w-full items-center gap-2 px-2 text-left text-sm hover:bg-slate-50">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-slate-800">{a.jobTitle}</span>
+                      <span className="block truncate text-xs text-slate-500">{a.company} · {label(a.status, isZh)}</span>
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
+                  </button>
+                </li>
+              ))}
+              {drillJobs.map((o) => (
+                <li key={o.id} className="flex min-h-[48px] items-center px-2 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-slate-800">{o.jobTitle}</span>
+                    <span className="block truncate text-xs text-slate-500">{o.company}{o.linkedApplicationId ? ` · ${L('applied', '已申請')}` : ''}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

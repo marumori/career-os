@@ -111,7 +111,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     setError(null);
     setNotice(null);
     try {
-      const out = await runAiPrompt(CV_REVIEW_SYSTEM, prompt, ai);
+      const out = await runAiPrompt(CV_REVIEW_SYSTEM, prompt, ai, 'cv.review');
       if (!out) throw new Error('The AI returned an empty answer.');
       await persist(out, ai.provider, effectiveModel(ai));
     } catch (err) {

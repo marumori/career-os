@@ -11,10 +11,12 @@ export const RefreshButton: React.FC = () => {
       type="button"
       onClick={refresh}
       disabled={isLoading}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60 sm:text-sm"
+      aria-label={t.common.refresh}
+      title={t.common.refresh}
+      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60 sm:text-sm"
     >
       <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-      <span>{isLoading ? t.common.refreshing : t.common.refresh}</span>
+      <span className="hidden sm:inline">{isLoading ? t.common.refreshing : t.common.refresh}</span>
     </button>
   );
 };

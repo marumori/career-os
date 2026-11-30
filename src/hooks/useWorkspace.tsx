@@ -21,7 +21,17 @@ import { DEFAULT_SETTINGS } from '../lib/config/defaults';
 import { importLinkedInJobs, saveSingleJob } from '../lib/linkedin/linkedin';
 import { convertCvToMarkdown, markdownFileName } from '../lib/cv/toMarkdown';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
-import { DEFAULT_CAREER_PROFILE, localWorkspace } from '../lib/storage/localWorkspace';
+import { confirmSheet, toast } from '../components/Feedback';
+import { label } from '../lib/i18n/labels';
+import {
+  afterApplicationCreated,
+  afterApplicationStatusChanged,
+  afterInterviewCreated,
+  afterInterviewStatusChanged,
+  suggestStatusFromInterview,
+  upsertContactFromSender
+} from '../lib/automation/automation';
+import { DEFAULT_CAREER_PROFILE, dismissRecoveryIssues, localWorkspace, readRecoveryIssues, RecoveryIssue } from '../lib/storage/localWorkspace';
 import { appendAuditEvent } from '../lib/audit/auditService';
 import {
   evaluateJobAtsFit,
@@ -34,16 +44,28 @@ import {
   fetchOAuthConfig,
   hasLiveGoogleToken,
   pickExistingSpreadsheet,
-  readGoogleConnection
+  readGoogleConnection,
+  saveGoogleConnection
 } from '../lib/google/oauth';
 import {
   appendPatrolLogToSheets,
   bindExistingSpreadsheet,
   findOrCreateCareerSpreadsheet,
-  readSheetChanges,
-  writeWorkspaceToSheets
 } from '../lib/google/sheetsSync';
-import { readAutoApplyUpdates } from '../lib/updates/updates';
+import { syncWithSheet } from '../lib/google/sync';
+import { checkWorkspaceOwner, clearBrowserWorkspace, maskEmail, readWorkspaceOwner, setWorkspaceOwner } from '../lib/storage/workspaceOwner';
+import {
+  clearSyncError,
+  clearSyncHealth,
+  markSyncAttempt,
+  markSyncError,
+  markSyncOk,
+  markSyncPending,
+  readSyncHealth,
+  SyncHealthRecord,
+  SyncStatus,
+  syncStatus
+} from '../lib/google/syncHealth';
 import {
   createCareerDriveFolder,
   downloadDriveFileForAts,
@@ -74,7 +96,16 @@ interface WorkspaceContextValue {
   primaryCv: CvVersion | null;
   activeAtsKeywords: AtsKeyword[];
   overdueActionsCount: number;
+  /** Re-reads this device and, when signed in to Google, syncs the sheet. Never runs AI or creates to-dos itself. */
   refresh: () => void;
+  /** Current Google Sheet sync state, for the status line shown on every page. */
+  sync: { status: SyncStatus; health: SyncHealthRecord };
+  /** Signs in to Google again (opens Google's popup) and syncs right away. Call from a click. */
+  reconnectAndSync: () => Promise<void>;
+  /** For a shared computer: sends unsynced changes if possible, signs out of Google and removes all Career OS data from this browser. */
+  signOutAndClear: () => Promise<void>;
+  /** The Google account this browser's data belongs to (masked), if any. */
+  workspaceOwner: string | null;
   clearSyncNotice: () => void;
   setLanguage: (lang: Language) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
@@ -87,12 +118,14 @@ interface WorkspaceContextValue {
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   deleteOpportunity: (id: string) => void;
   createApplication: (input: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deletedAt'>) => Application | null;
-  updateApplication: (id: string, patch: Partial<Application>) => void;
+  updateApplication: (id: string, patch: Partial<Application>, isMeaningfulActivity?: boolean) => void;
   deleteApplication: (id: string) => void;
   createAction: (input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>) => void;
   updateAction: (id: string, patch: Partial<ActionItem>) => void;
   deleteAction: (id: string) => void;
   createInterview: (input: Omit<InterviewRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  /** Keeps the sender of a message as a contact linked to the application. Returns their name when new. */
+  linkContactFromSender: (sender: string, applicationId: string) => { name: string; created: boolean } | null;
   updateInterview: (id: string, patch: Partial<InterviewRecord>) => void;
   deleteInterview: (id: string) => void;
   createContact: (input: Omit<ContactRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
@@ -105,6 +138,10 @@ interface WorkspaceContextValue {
   updateEvidenceInboxItem: (id: string, patch: Partial<EvidenceInboxItem>) => void;
   deleteEvidenceInboxItem: (id: string) => void;
   restoreSnapshot: (rawJson: string) => { restoredCounts: Record<string, number> };
+  previewSnapshot: (rawJson: string) => { exportedAt?: string; counts: Record<string, number> };
+  /** Parts of the saved data that could not be read and were set aside. */
+  recoveryIssues: RecoveryIssue[];
+  dismissRecoveryIssues: () => void;
   uploadCvToDrive: (file: File, label: string, targetFocus?: string, notes?: string) => Promise<void>;
   /** Converts any CV (.pdf/.docx/.md) to Markdown, saves it as a CV version (default if first or makePrimary), and uploads the .md to the user's Drive when connected. */
   addCvFromFile: (
@@ -142,31 +179,6 @@ function syncSummary(r: { sheetEdits: number; newUpdates: number; autoApplied: n
     return `已與 Google Sheet 同步：${r.applications} 個申請${r.sheetEdits ? `，讀入 Sheet 內 ${r.sheetEdits} 項改動` : ''}${r.newUpdates ? `，${r.newUpdates} 則新求職動態` : ''}${r.autoApplied ? `（${r.autoApplied} 則已自動更新狀態）` : ''}。`;
   }
   return `Synced with Google Sheet: ${r.applications} applications${r.sheetEdits ? `, ${r.sheetEdits} changes read from the sheet` : ''}${r.newUpdates ? `, ${r.newUpdates} new updates` : ''}${r.autoApplied ? ` (${r.autoApplied} statuses updated automatically)` : ''}.`;
-}
-
-async function syncWithSheet(spreadsheetId: string): Promise<{ sheetEdits: number; newUpdates: number; autoApplied: number; applications: number }> {
-  const local = localWorkspace.loadAll('init');
-  const changes = await readSheetChanges(spreadsheetId, local);
-  localWorkspace.mergeFromRemote(changes);
-  let autoApplied = 0;
-  if (readAutoApplyUpdates()) {
-    const apps = localWorkspace.loadAll('init').applications;
-    for (const u of changes.newUpdates) {
-      const app = apps.find((a) => a.id === u.matchedApplicationId && !a.deletedAt);
-      if (!app || !u.suggestedStatus || u.suggestedStatus === app.status) continue;
-      localWorkspace.updateApplication(app.id, { status: u.suggestedStatus });
-      localWorkspace.updateEvidenceInboxItem(u.id, {
-        status: 'Confirmed',
-        autoApplied: true,
-        previousStatus: app.status,
-        confirmedAt: new Date().toISOString()
-      });
-      autoApplied++;
-    }
-  }
-  const merged = localWorkspace.loadAll('init');
-  const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history);
-  return { sheetEdits: changes.sheetEdits, newUpdates: changes.newUpdates.length, autoApplied, applications: res.applicationsCount };
 }
 
 const EMPTY_WORKSPACE: WorkspaceData = {
@@ -214,7 +226,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const reloadSilently = useCallback(() => {
     try {
-      const loaded = localWorkspace.loadAll('init');
+      const loaded = localWorkspace.loadAll();
       setData(loaded);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Storage write verification failed');
@@ -223,50 +235,148 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   reloadSilentlyRef.current = reloadSilently;
 
-  // Automatic check for changes your AI patrol (or you) made in the Sheet:
-  // shortly after opening, then every 10 minutes while the tab is visible.
+  const [syncHealth, setSyncHealth] = useState<SyncHealthRecord>(() => readSyncHealth());
+  const [liveToken, setLiveToken] = useState(() => hasLiveGoogleToken());
+  const [bgSyncing, setBgSyncing] = useState(false);
+  const bgSyncingRef = useRef(false);
+
+  // The Google token expires after about an hour; re-check every 30 s so the
+  // status line flips to "sign in again" on time instead of claiming all is well.
   useEffect(() => {
-    const tick = () => {
-      const conn = readGoogleConnection();
-      if (!conn.connected || !conn.spreadsheetId || !hasLiveGoogleToken() || document.hidden) return;
-      syncWithSheet(conn.spreadsheetId)
-        .then((r) => {
-          setGoogleConnection(readGoogleConnection());
-          reloadSilently();
-          if (r.newUpdates > 0 || r.sheetEdits > 0) {
-            setSyncNotice(syncSummary(r, localWorkspace.loadAll('init').settings.language === 'zh-HK'));
-          }
-        })
-        .catch(() => undefined);
+    const id = window.setInterval(() => setLiveToken(hasLiveGoogleToken()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  /**
+   * One background sync with the sheet. Every outcome is recorded: a success
+   * that brought changes, and every failure, go to the audit log; the status
+   * line always shows the last good sync time.
+   */
+  const backgroundSync = useCallback(async (reason: 'open' | 'interval' | 'change' | 'refresh' | 'reconnect'): Promise<boolean> => {
+    const conn = readGoogleConnection();
+    setLiveToken(hasLiveGoogleToken());
+    if (!conn.connected || !conn.spreadsheetId) return false;
+    if (!hasLiveGoogleToken()) return false;
+    if (bgSyncingRef.current) return false;
+    // Workspaces connected before owner checks existed belong to the account already signed in.
+    if (!readWorkspaceOwner() && conn.userEmail) setWorkspaceOwner(conn.userEmail);
+    bgSyncingRef.current = true;
+    setBgSyncing(true);
+    markSyncAttempt();
+    const hadError = Boolean(readSyncHealth().lastError);
+    try {
+      const r = await syncWithSheet(conn.spreadsheetId);
+      setSyncHealth(markSyncOk());
+      setGoogleConnection(readGoogleConnection());
+      reloadSilentlyRef.current?.();
+      if (r.newUpdates > 0 || r.sheetEdits > 0 || hadError || reason === 'refresh' || reason === 'reconnect') {
+        appendAuditEvent({
+          eventType: 'SYNC',
+          actor: 'sync',
+          action: `Two-way sync with Google Sheet (${reason})`,
+          module: 'integrations',
+          operation: 'google.sheets.sync',
+          dataSource: 'google_sheets',
+          afterMetadata: r
+        });
+      }
+      if (r.newUpdates > 0 || r.sheetEdits > 0) {
+        setSyncNotice(syncSummary(r, localWorkspace.loadAll().settings.language === 'zh-HK'));
+      }
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sheet sync failed';
+      setSyncHealth(markSyncError(msg));
+      setLiveToken(hasLiveGoogleToken());
+      appendAuditEvent({
+        eventType: 'ERROR',
+        actor: 'sync',
+        action: `Google Sheet sync failed (${reason})`,
+        module: 'integrations',
+        operation: 'google.sheets.sync',
+        result: 'ERROR',
+        dataSource: 'google_sheets',
+        errorCode: 'SYNC_FAILED',
+        afterMetadata: { message: msg }
+      });
+      return false;
+    } finally {
+      bgSyncingRef.current = false;
+      setBgSyncing(false);
+    }
+  }, []);
+
+  /**
+   * Google sign-in that refuses a second person on the same browser: their
+   * sheet must never receive the first person's records.
+   */
+  const signInChecked = useCallback(async (): Promise<GoogleConnectionState> => {
+    const prev = readGoogleConnection();
+    const conn = await connectGoogleAccount();
+    const check = checkWorkspaceOwner(conn.userEmail);
+    if (!check.ok) {
+      await disconnectGoogleAccount();
+      if (prev.connected) saveGoogleConnection({ ...prev });
+      setGoogleConnection(readGoogleConnection());
+      setLiveToken(false);
+      appendAuditEvent({
+        eventType: 'ERROR',
+        action: 'Blocked sign-in with a different Google account',
+        module: 'integrations',
+        operation: 'google.oauth.ownerCheck',
+        result: 'ERROR',
+        errorCode: 'WORKSPACE_OWNER_MISMATCH',
+        dataSource: 'google_sheets'
+      });
+      const zh = localWorkspace.loadAll().settings.language === 'zh-HK';
+      throw new Error(
+        zh
+          ? `此瀏覽器的 Career OS 資料屬於 ${maskEmail(check.owner)}。請用該帳戶登入；如要給另一人使用，請先在「Google 與同步」按「登出並清除此瀏覽器」。`
+          : `The Career OS data in this browser belongs to ${maskEmail(check.owner)}. Sign in with that account, or use "Sign out and clear this browser" in Google & Sync before someone else uses it.`
+      );
+    }
+    if (check.firstTime && conn.userEmail) setWorkspaceOwner(conn.userEmail);
+    return conn;
+  }, []);
+
+  // Automatic check for changes your AI patrol (or you) made in the Sheet:
+  // shortly after opening, then every 10 minutes while the tab is visible,
+  // and again when the tab comes back to the front.
+  useEffect(() => {
+    const tick = (reason: 'open' | 'interval') => {
+      if (document.hidden) return;
+      void backgroundSync(reason);
     };
-    const first = window.setTimeout(tick, 2500);
-    const every = window.setInterval(tick, 10 * 60 * 1000);
+    const onVisible = () => {
+      if (!document.hidden && readSyncHealth().pending) void backgroundSync('change');
+    };
+    const first = window.setTimeout(() => tick('open'), 2500);
+    const every = window.setInterval(() => tick('interval'), 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(every);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [reloadSilently]);
+  }, [backgroundSync]);
 
   const scheduleAutoSheetSync = useCallback(() => {
     const conn = readGoogleConnection();
+    if (!conn.connected || !conn.spreadsheetId) return;
+    // Remember there is something to send, even while signed out, so it goes on the next sign-in.
+    setSyncHealth(markSyncPending());
     // Background sync only while this tab holds a live Google token; never pop up sign-in on its own.
-    if (!conn.connected || !conn.spreadsheetId || !hasLiveGoogleToken()) return;
+    if (!hasLiveGoogleToken()) {
+      setLiveToken(false);
+      return;
+    }
     if (autoPushTimerRef.current) {
       window.clearTimeout(autoPushTimerRef.current);
     }
     autoPushTimerRef.current = window.setTimeout(() => {
-      const latestConn = readGoogleConnection();
-      if (!latestConn.connected || !latestConn.spreadsheetId) return;
-      syncWithSheet(latestConn.spreadsheetId)
-        .then((r) => {
-          setGoogleConnection(readGoogleConnection());
-          if (r.sheetEdits > 0) reloadSilentlyRef.current?.();
-        })
-        .catch(() => {
-          // Silent background retry next mutation
-        });
+      void backgroundSync('change');
     }, 1500);
-  }, []);
+  }, [backgroundSync]);
 
   useEffect(() => {
     load('init');
@@ -281,7 +391,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     fetchOAuthConfig().then((cfg) => {
       if (active) setOauthConfigured(cfg.configured);
     });
-    const current0 = () => localWorkspace.loadAll('init');
+    const current0 = () => localWorkspace.loadAll();
 
     // Runs on load and whenever the bookmarklet re-targets an already-open dashboard tab.
     const handleIncoming = () => {
@@ -294,21 +404,38 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 0) Bulk import from a LinkedIn search results page
       const liBulk = hashParams.get('li_bulk');
       if (liBulk) {
+        // Clear the link first so a reload cannot import twice.
+        window.history.replaceState({}, '', '/#/opportunities');
+        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }));
+        const zh = current0().settings.language === 'zh-HK';
+        let jobs: { t: string; c: string; l?: string; u?: string; id?: string }[] = [];
         try {
-          const jobs = JSON.parse(liBulk) as { t: string; c: string; l?: string; u?: string; id?: string }[];
+          const parsed = JSON.parse(liBulk);
+          jobs = Array.isArray(parsed) ? parsed.filter((j) => j && typeof j === 'object').slice(0, 200) : [];
+        } catch {
+          jobs = [];
+        }
+        if (!jobs.length) {
+          setErrorMessage('Could not read the LinkedIn import. Please run the bookmarklet again.');
+          return;
+        }
+        // Any website can link here, so a bulk import is only saved after the user agrees.
+        const sample = jobs.slice(0, 3).map((j) => `${String(j.t ?? '').slice(0, 60)} @ ${String(j.c ?? '').slice(0, 40)}`).join('\n');
+        void confirmSheet({
+          title: zh ? `從 LinkedIn 匯入 ${jobs.length} 個職位？` : `Import ${jobs.length} jobs from LinkedIn?`,
+          body: `${sample}${jobs.length > 3 ? (zh ? `\n…及另外 ${jobs.length - 3} 個` : `\n…and ${jobs.length - 3} more`) : ''}`,
+          confirmLabel: zh ? '匯入' : 'Import'
+        }).then((ok) => {
+          if (!ok) return;
           const res = importLinkedInJobs(jobs);
           reloadSilently();
           scheduleAutoSheetSync();
           setSyncNotice(
-            current0().settings.language === 'zh-HK'
+            zh
               ? `已從 LinkedIn 匯入 ${res.added} 個職位${res.skipped ? `（${res.skipped} 個已存在）` : ''}，並計算 ATS Fit。下一步：在「職位」揀選要申請的職位。`
               : `Imported ${res.added} LinkedIn jobs${res.skipped ? ` (${res.skipped} already saved)` : ''} with ATS fit scores. Next: pick the ones to apply for in Jobs.`
           );
-        } catch {
-          setErrorMessage('Could not read the LinkedIn import. Please run the bookmarklet again.');
-        }
-        window.history.replaceState({}, '', '/#/opportunities');
-        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }));
+        });
         return;
       }
 
@@ -365,7 +492,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         reloadSilently();
         if (autoSync) scheduleAutoSheetSync();
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Operation failed');
+        const msg = err instanceof Error ? err.message : 'Operation failed';
+        setErrorMessage(msg);
+        appendAuditEvent({
+          eventType: 'ERROR',
+          action: 'Change could not be saved',
+          module: 'overview',
+          operation: 'localWorkspace.write',
+          result: 'ERROR',
+          errorCode: /quota/i.test(msg) ? 'STORAGE_FULL' : 'WRITE_FAILED',
+          afterMetadata: { message: msg.slice(0, 120) }
+        });
       }
     },
     [reloadSilently, scheduleAutoSheetSync]
@@ -446,10 +583,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       .slice(0, 3)
       .map((k) => k.term)
       .join(', ');
+    // Target roles are the user's own words: only fill them in when empty, never overwrite.
+    const current = localWorkspace.loadAll().careerProfile.targetRoles?.trim();
     localWorkspace.updateCareerProfile({
       ...(cvText !== undefined ? { cvRawText: cvText } : {}),
       atsKeywords: keywords,
-      targetRoles: topSelected
+      ...(current ? {} : { targetRoles: topSelected })
     });
   }, []);
 
@@ -467,7 +606,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         warning = extracted.warning;
         if (text) localWorkspace.updateCvVersion(cv.id, { markdown: text });
       }
-      const keywords = text ? extractTop20AtsKeywords(text, localWorkspace.loadAll('init').careerProfile.customAtsTerms) : [];
+      const keywords = text ? extractTop20AtsKeywords(text, localWorkspace.loadAll().careerProfile.customAtsTerms) : [];
       const scannedAt = new Date().toISOString();
 
       localWorkspace.updateCvVersion(cv.id, {
@@ -495,7 +634,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setIsSyncing(true);
       try {
         const { markdown, sourceFormat, warning } = await convertCvToMarkdown(file);
-        const customTerms = localWorkspace.loadAll('init').careerProfile.customAtsTerms;
+        const customTerms = localWorkspace.loadAll().careerProfile.customAtsTerms;
         const keywords = markdown ? extractTop20AtsKeywords(markdown, customTerms) : [];
         const label = (opts.label ?? '').trim() || file.name.replace(/\.[^.]+$/, '');
         const mdName = markdownFileName(file.name);
@@ -510,7 +649,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }
         }
 
-        const isFirst = localWorkspace.loadAll('init').cvVersions.filter((c) => !c.deletedAt).length === 0;
+        const isFirst = localWorkspace.loadAll().cvVersions.filter((c) => !c.deletedAt).length === 0;
         const makePrimary = opts.makePrimary ?? isFirst;
         const cv = localWorkspace.createCvVersion({
           label,
@@ -533,7 +672,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         reloadSilently();
         setSyncNotice(
-          localWorkspace.loadAll('init').settings.language === 'zh-HK'
+          localWorkspace.loadAll().settings.language === 'zh-HK'
             ? `已儲存 CV「${label}」${drive ? '（此裝置及你的 Google Drive）' : '（此裝置）'}，找到 ${keywords.length} 個關鍵字。`
             : `Saved "${label}"${drive ? ' on this device and in your Google Drive' : ' on this device'}${makePrimary ? ' as your default CV' : ''}. Found ${keywords.length} keywords.`
         );
@@ -541,6 +680,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Could not read this CV file.';
         setErrorMessage(msg);
+        appendAuditEvent({
+          eventType: 'ERROR',
+          action: 'CV upload failed',
+          module: 'career',
+          operation: 'cv.addFromFile',
+          result: 'ERROR',
+          errorCode: 'CV_UPLOAD_FAILED',
+          afterMetadata: { message: msg.slice(0, 120), fileType: file.type }
+        });
         return { cv: null, keywords: [], warning: msg };
       } finally {
         setIsSyncing(false);
@@ -548,6 +696,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     [reloadSilently, syncProfileFromKeywords]
   );
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const recoveryIssues = useMemo(() => readRecoveryIssues(), [data]);
 
   const value: WorkspaceContextValue = {
     data,
@@ -569,7 +720,71 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     primaryCv,
     activeAtsKeywords,
     overdueActionsCount,
-    refresh: () => load('refresh'),
+    refresh: () => {
+      load('refresh');
+      const conn = readGoogleConnection();
+      if (!conn.connected || !conn.spreadsheetId) return;
+      const zh = localWorkspace.loadAll().settings.language === 'zh-HK';
+      if (!hasLiveGoogleToken()) {
+        setLiveToken(false);
+        setSyncNotice(
+          zh
+            ? '已重新讀取此裝置的資料。Google Sheet 未同步：請重新登入 Google。'
+            : 'Refreshed this device. Google Sheet not synced: sign in to Google again.'
+        );
+        return;
+      }
+      void backgroundSync('refresh').then((ok) => {
+        if (!ok) {
+          setSyncNotice(
+            zh
+              ? '已重新讀取此裝置的資料，但 Google Sheet 同步失敗，稍後會再試。'
+              : 'Refreshed this device, but the Google Sheet sync failed. It will try again.'
+          );
+        }
+      });
+    },
+    sync: {
+      status: syncStatus({
+        connected: googleConnection.connected,
+        hasSheet: Boolean(googleConnection.spreadsheetId),
+        syncing: bgSyncing || isSyncing,
+        liveToken,
+        health: syncHealth
+      }),
+      health: syncHealth
+    },
+    reconnectAndSync: async () => {
+      setErrorMessage(null);
+      try {
+        const conn = await signInChecked();
+        setGoogleConnection(conn);
+        setLiveToken(true);
+        setSyncHealth(clearSyncError());
+        await backgroundSync('reconnect');
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Google sign-in failed');
+      }
+    },
+    signOutAndClear: async () => {
+      setErrorMessage(null);
+      setIsSyncing(true);
+      try {
+        // Last chance to send unsynced changes to the owner's own sheet.
+        if (readSyncHealth().pending) await backgroundSync('change');
+        await disconnectGoogleAccount();
+      } catch {
+        /* signing out still goes ahead */
+      } finally {
+        clearBrowserWorkspace();
+        setIsSyncing(false);
+        window.location.replace('/');
+      }
+    },
+    workspaceOwner: (() => {
+      const o = readWorkspaceOwner();
+      return o ? maskEmail(o) : null;
+    })(),
     clearSyncNotice: () => setSyncNotice(null),
     setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language }), true),
     updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch), true),
@@ -635,21 +850,78 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setErrorMessage(null);
       try {
         const created = localWorkspace.createApplication(input);
+        const followUp = afterApplicationCreated(created, localWorkspace.loadAll());
         reloadSilently();
         scheduleAutoSheetSync();
+        if (followUp) {
+          const zh = data.settings.language === 'zh-HK';
+          const when = new Date(`${followUp.dueDate}T12:00:00`).toLocaleDateString(zh ? 'zh-HK' : 'en-GB', { day: 'numeric', month: 'short' });
+          toast(zh ? `已加入申請，並設定 ${when} 跟進提醒。` : `Application added. Follow-up reminder set for ${when}.`);
+        }
         return created;
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to create application');
         return null;
       }
     },
-    updateApplication: (id, patch) => safeRun(() => localWorkspace.updateApplication(id, patch), true),
+    updateApplication: (id, patch, isMeaningfulActivity = true) =>
+      safeRun(() => {
+        const before = localWorkspace.loadAll().applications.find((a) => a.id === id);
+        const updated = localWorkspace.updateApplication(id, patch, isMeaningfulActivity);
+        if (before && updated && patch.status && patch.status !== before.status) afterApplicationStatusChanged(updated, before.status, localWorkspace.loadAll());
+      }, true),
     deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id), true),
     createAction: (input) => safeRun(() => localWorkspace.createAction(input), true),
     updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch), true),
     deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id), true),
-    createInterview: (input) => safeRun(() => localWorkspace.createInterview(input), true),
-    updateInterview: (id, patch) => safeRun(() => localWorkspace.updateInterview(id, patch), true),
+    createInterview: (input) =>
+      safeRun(() => {
+        const iv = localWorkspace.createInterview(input);
+        const res = afterInterviewCreated(iv, localWorkspace.loadAll());
+        const zh = data.settings.language === 'zh-HK';
+        const parts = [
+          res.actions.length ? (zh ? `已加入 ${res.actions.length} 個準備及答謝待辦` : `${res.actions.length} prep and thank-you to-dos added`) : '',
+          res.movedTo ? (zh ? '申請已改為「面試中」' : 'application moved to Interviewing') : ''
+        ].filter(Boolean);
+        if (parts.length) toast(zh ? `面試已加入：${parts.join('，')}。` : `Interview added: ${parts.join(', ')}.`);
+      }, true),
+    linkContactFromSender: (sender, applicationId) => {
+      const now = localWorkspace.loadAll();
+      const app = now.applications.find((a) => a.id === applicationId && !a.deletedAt);
+      if (!app) return null;
+      try {
+        const res = upsertContactFromSender(sender, app, now);
+        reloadSilently();
+        scheduleAutoSheetSync();
+        return res ? { name: res.contact.fullName, created: res.created } : null;
+      } catch {
+        return null;
+      }
+    },
+    updateInterview: (id, patch) =>
+      safeRun(() => {
+        const before = localWorkspace.loadAll().interviews.find((i) => i.id === id);
+        const iv = localWorkspace.updateInterview(id, patch);
+        if (!iv || !before || !patch.status || patch.status === before.status) return;
+        const now = localWorkspace.loadAll();
+        afterInterviewStatusChanged(iv, now);
+        const app = now.applications.find((a) => a.id === iv.linkedApplicationId && !a.deletedAt);
+        const next = suggestStatusFromInterview(iv, app);
+        if (app && next) {
+          const zh = now.settings.language === 'zh-HK';
+          toast({
+            message: zh ? `要把 ${app.company} 的申請改為「${label(next, true)}」嗎？` : `Mark the ${app.company} application as ${next}?`,
+            actionLabel: zh ? '更新' : 'Update',
+            onAction: () => {
+              const prev = app.status;
+              localWorkspace.updateApplication(app.id, { status: next });
+              afterApplicationStatusChanged({ ...app, status: next }, prev, localWorkspace.loadAll());
+              reloadSilently();
+              scheduleAutoSheetSync();
+            }
+          });
+        }
+      }, true),
     deleteInterview: (id) => safeRun(() => localWorkspace.deleteInterview(id), true),
     createContact: (input) => safeRun(() => localWorkspace.createContact(input), true),
     updateContact: (id, patch) => safeRun(() => localWorkspace.updateContact(id, patch), true),
@@ -663,7 +935,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     restoreSnapshot: (rawJson) => {
       const res = localWorkspace.restoreSnapshot(rawJson);
       reloadSilently();
+      scheduleAutoSheetSync();
       return res;
+    },
+    previewSnapshot: (rawJson) => localWorkspace.previewSnapshot(rawJson),
+    recoveryIssues,
+    dismissRecoveryIssues: () => {
+      dismissRecoveryIssues();
+      reloadSilently();
     },
     uploadCvToDrive: async (file: File, label: string, targetFocus?: string, notes?: string) => {
       await addCvFromFileInternal(file, { label, targetFocus, notes });
@@ -691,7 +970,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
         if (cv.isPrimary) syncProfileFromKeywords(keywords, md);
         setSyncNotice(
-          localWorkspace.loadAll('init').settings.language === 'zh-HK'
+          localWorkspace.loadAll().settings.language === 'zh-HK'
             ? `已儲存「${cv.label}」${driveFields.driveFileId ? '並更新 Google Drive 副本' : ''}，找到 ${keywords.length} 個關鍵字。`
             : `Saved "${cv.label}"${driveFields.driveFileId ? ' and updated the copy in your Google Drive' : ''}. Found ${keywords.length} keywords.`
         );
@@ -769,8 +1048,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     connectGoogle: async () => {
       await runSyncAction(async () => {
-        const conn = await connectGoogleAccount();
+        const conn = await signInChecked();
         setGoogleConnection(conn);
+        setLiveToken(true);
+        setSyncHealth(clearSyncError());
         appendAuditEvent({
           eventType: 'CONNECT',
           action: 'Connected Google Account (browser-only token)',
@@ -784,6 +1065,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         } else {
           setSyncNotice(`Connected Google account${conn.userEmail ? `: ${conn.userEmail}` : ''}.`);
         }
+        // Send anything changed while signed out, and pull the AI patrol's rows, straight away.
+        window.setTimeout(() => void backgroundSync('reconnect'), 0);
       });
     },
     pickGoogleSheet: async () => {
@@ -798,6 +1081,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await runSyncAction(async () => {
         const next = await disconnectGoogleAccount();
         setGoogleConnection(next);
+        setSyncHealth(clearSyncHealth());
         appendAuditEvent({
           eventType: 'DISCONNECT',
           action: 'Disconnected Google Account',
@@ -851,6 +1135,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const conn = readGoogleConnection();
         if (!conn.spreadsheetId) throw new Error('Create or connect a Google Sheet first.');
         const r = await syncWithSheet(conn.spreadsheetId);
+        setSyncHealth(markSyncOk());
         appendAuditEvent({
           eventType: 'SYNC',
           action: 'Two-way sync with Google Sheet',
@@ -867,6 +1152,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const conn = readGoogleConnection();
         if (!conn.spreadsheetId) throw new Error('Create or connect a Google Sheet first.');
         const r = await syncWithSheet(conn.spreadsheetId);
+        setSyncHealth(markSyncOk());
+        appendAuditEvent({
+          eventType: 'SYNC',
+          action: 'Two-way sync with Google Sheet (check for updates)',
+          module: 'integrations',
+          operation: 'google.sheets.sync',
+          dataSource: 'google_sheets',
+          afterMetadata: r
+        });
         setSyncNotice(syncSummary(r, data.settings.language === 'zh-HK'));
       });
     },
