@@ -13,6 +13,7 @@ import {
   Table2
 } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { downloadText } from '../../components/CopyButton';
 import { confirmSheet } from '../../components/Feedback';
 
 export const IntegrationsPage: React.FC = () => {
@@ -26,6 +27,7 @@ export const IntegrationsPage: React.FC = () => {
     connectGoogle,
     disconnectGoogle,
     signOutAndClear,
+    exportSnapshot,
     workspaceOwner,
     createGoogleSheet,
     bindGoogleSheet,
@@ -148,7 +150,21 @@ export const IntegrationsPage: React.FC = () => {
                     confirmLabel: isZh ? '登出並清除' : 'Sign out and clear',
                     danger: true
                   });
-                  if (ok) await signOutAndClear();
+                  if (!ok) return;
+                  if ((await signOutAndClear()) === 'done') return;
+                  // Changes could not reach the sheet: keep them unless the user takes a backup first.
+                  const keep = await confirmSheet({
+                    title: isZh ? '有改動未同步到 Google Sheet' : 'Some changes are not in your Google Sheet yet',
+                    body: isZh
+                      ? '暫時無法同步（Google 登入可能已過期），清除會令這些改動消失。請先「登入並同步」；或下載備份檔後再清除。'
+                      : 'They could not be sent (Google sign-in may have expired), so clearing now would lose them. Sign in & sync first, or download a backup file and then clear.',
+                    confirmLabel: isZh ? '下載備份並清除' : 'Download backup and clear',
+                    cancelLabel: isZh ? '先不要清除' : 'Keep my data',
+                    danger: true
+                  });
+                  if (!keep) return;
+                  downloadText(`career-os-backup-${new Date().toISOString().slice(0, 10)}.json`, exportSnapshot(), 'application/json');
+                  await signOutAndClear(true);
                 }}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
               >
