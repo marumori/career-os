@@ -146,7 +146,10 @@ function syncSummary(r: { sheetEdits: number; newUpdates: number; autoApplied: n
 
 async function syncWithSheet(spreadsheetId: string): Promise<{ sheetEdits: number; newUpdates: number; autoApplied: number; applications: number }> {
   const local = localWorkspace.loadAll('init');
-  const changes = await readSheetChanges(spreadsheetId, local);
+  const changes = await readSheetChanges(spreadsheetId, local, (snap) => {
+    const renamed = localWorkspace.resolveIdClashes(snap);
+    return Object.keys(renamed).length ? localWorkspace.loadAll('init') : undefined;
+  });
   localWorkspace.mergeFromRemote(changes);
   let autoApplied = 0;
   if (readAutoApplyUpdates()) {

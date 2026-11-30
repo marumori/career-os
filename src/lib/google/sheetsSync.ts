@@ -412,7 +412,7 @@ function dashboardValues(active: string[]): Row[] {
 
 const CHUNK = 40000;
 
-interface Snapshot {
+export interface Snapshot {
   opportunities?: Opportunity[];
   applications?: Application[];
   actions?: ActionItem[];
@@ -520,7 +520,12 @@ export function matchApplication(company: string, role: string, apps: Applicatio
  * Read the sheet and work out what changed there since Career OS last wrote it.
  * Returns full records ready for localWorkspace.mergeFromRemote.
  */
-export async function readSheetChanges(spreadsheetId: string, local: WorkspaceData): Promise<SheetChanges> {
+export async function readSheetChanges(
+  spreadsheetId: string,
+  local: WorkspaceData,
+  /** Called with the sheet's stored copy before merging; may return a re-keyed local workspace. */
+  reconcile?: (snapshot: Snapshot) => WorkspaceData | void
+): Promise<SheetChanges> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
   const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history];
   const query = tabs.map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`).join('&');
@@ -541,6 +546,7 @@ export async function readSheetChanges(spreadsheetId: string, local: WorkspaceDa
       /* legacy tabs unreadable; carry on with the new layout */
     }
   }
+  if (reconcile) local = reconcile(snap) ?? local;
   const last = snap.lastRows ?? {};
 
   // Work on copies that start from the newest of (local, snapshot) per id.

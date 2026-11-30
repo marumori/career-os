@@ -15,6 +15,7 @@ import {
 } from '../../types';
 import { DEFAULT_SETTINGS } from '../config/defaults';
 import { appendAuditEvent, readAuditLogs } from '../audit/auditService';
+import { EntityPrefix } from '../../types';
 import { generateCorrelationId, generateRecordId } from '../ids/idGenerator';
 
 const KEYS = {
@@ -30,6 +31,9 @@ const KEYS = {
   patrolLogs: 'career_os_v3_patrol_logs',
   settings: 'career_os_v1_settings'
 } as const;
+
+const COLLECTIONS = ['opportunities', 'applications', 'actions', 'interviews', 'contacts', 'careerEvidence', 'evidenceInbox', 'cvVersions'] as const;
+export type CollectionName = (typeof COLLECTIONS)[number];
 
 export const DEFAULT_PATROL_GATES: PatrolGates = {
   minSalaryHkd: '',
@@ -680,6 +684,53 @@ export const localWorkspace = {
       }
     });
     return JSON.stringify(data, null, 2);
+  },
+
+  /**
+   * Another device may have used the same old counter ID (APP-000001) for a
+   * different record. Before merging, give each such local record a new ID and
+   * update every local reference to it, so neither record is lost.
+   * Two copies are "the same record" when their createdAt matches.
+   */
+  resolveIdClashes(remote: Partial<Record<CollectionName, { id: string; createdAt?: string }[]>>): Record<string, string> {
+    const renamed: Record<string, string> = {};
+    const lists = {} as Record<CollectionName, { id: string; createdAt?: string }[]>;
+    for (const name of COLLECTIONS) lists[name] = readJson<{ id: string; createdAt?: string }[]>(KEYS[name], []);
+    for (const name of COLLECTIONS) {
+      const theirs = new Map((remote[name] ?? []).map((r) => [r.id, r]));
+      lists[name] = lists[name].map((rec) => {
+        const other = theirs.get(rec.id);
+        if (!other || !other.createdAt || !rec.createdAt || other.createdAt === rec.createdAt) return rec;
+        const newId = generateRecordId(rec.id.split('-')[0] as EntityPrefix);
+        renamed[rec.id] = newId;
+        return { ...rec, id: newId };
+      });
+    }
+    if (Object.keys(renamed).length === 0) return renamed;
+    const re = (v?: string | null) => (v && renamed[v] ? renamed[v] : v);
+    const reAll = (vs?: string[]) => vs?.map((v) => renamed[v] ?? v);
+    type AnyRec = Record<string, unknown>;
+    const fix = (r: AnyRec): AnyRec => {
+      const out = { ...r };
+      for (const k of ['linkedApplicationId', 'linkedOpportunityId', 'cvVersionId', 'linkedRecordId', 'matchedApplicationId']) {
+        if (typeof out[k] === 'string') out[k] = re(out[k] as string);
+      }
+      for (const k of ['linkedApplicationIds', 'linkedCvIds']) {
+        if (Array.isArray(out[k])) out[k] = reAll(out[k] as string[]);
+      }
+      return out;
+    };
+    for (const name of COLLECTIONS) writeJson(KEYS[name], (lists[name] as AnyRec[]).map(fix));
+    appendAuditEvent({
+      eventType: 'MIGRATION',
+      actor: 'sync',
+      action: 'Re-keyed records that clashed with another device',
+      module: 'integrations',
+      operation: 'localWorkspace.resolveIdClashes',
+      dataSource: 'google_sheets',
+      afterMetadata: { renamed }
+    });
+    return renamed;
   },
 
   mergeFromRemote(remote: {
