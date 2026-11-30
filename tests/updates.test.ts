@@ -59,3 +59,16 @@ describe('reading a pasted message', () => {
     expect(readAutoApplyUpdates()).toBe(false);
   });
 });
+
+describe('sender', () => {
+  it('keeps the email so the recruiter is saved with it and recognised next time', async () => {
+    const { extractUpdateFromText } = await import('../src/lib/updates/updates');
+    const app = { id: 'APP-1', company: 'Swire Properties', jobTitle: 'FC', status: 'Applied' } as never;
+    const first = extractUpdateFromText('From: Mary Chan <mary.chan@swireproperties.com>\nSubject: Interview\n\nInterview on Thursday 3pm.', [app], false);
+    expect(first.sender).toBe('Mary Chan <mary.chan@swireproperties.com>');
+    // A later message that never names the company is matched through her saved contact.
+    const contact = { id: 'CON-1', fullName: 'Mary Chan', email: 'mary.chan@swireproperties.com', company: 'Swire Properties', linkedApplicationIds: ['APP-1'] } as never;
+    const later = extractUpdateFromText('From: M. Chan <mary.chan@swireproperties.com>\nSubject: Next round\n\nPlease see attached.', [app], false, [contact]);
+    expect(later.matchedApplicationId).toBe('APP-1');
+  });
+});
