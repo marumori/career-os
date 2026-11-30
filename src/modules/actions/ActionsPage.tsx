@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Clock, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { ActionItem } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { openApplication } from '../applications/ApplicationDetail';
 import { label } from '../../lib/i18n/labels';
 import { formatDateBySetting } from '../../lib/config/defaults';
 import { EmptyState } from '../../components/StateViews';
@@ -223,7 +224,20 @@ export const ActionsPage: React.FC = () => {
                   </div>
                   <div className="mt-1 text-xs text-slate-500">
                     {t.actions.dueDate}: {formatDateBySetting(act.dueDate, data.settings.dateFormat)}
-                    {act.linkedRecordId ? ` · ${(() => { const a = activeApplications.find((x) => x.id === act.linkedRecordId); return a ? a.company : act.linkedRecordId; })()}` : ''}
+                    {act.linkedRecordId && (() => {
+                      const iv = data.interviews.find((x) => x.id === act.linkedRecordId);
+                      const a = activeApplications.find((x) => x.id === (iv?.linkedApplicationId ?? act.linkedRecordId));
+                      return a ? (
+                        <>
+                          {' · '}
+                          <button type="button" onClick={() => openApplication(a.id)} className="font-medium text-indigo-600 hover:underline">
+                            {a.company}
+                          </button>
+                        </>
+                      ) : (
+                        ` · ${act.linkedRecordId}`
+                      );
+                    })()}
                   </div>
                 </div>
 

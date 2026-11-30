@@ -18,6 +18,7 @@ import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
 import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
 import { resolveDuplicate } from '../../components/duplicateFlow';
+import { openApplication } from './ApplicationDetail';
 import { APPLICATION_MERGE_KEYS, findApplicationDuplicate } from '../../lib/duplicates/duplicates';
 
 export const ApplicationsPage: React.FC = () => {
@@ -131,10 +132,9 @@ export const ApplicationsPage: React.FC = () => {
         updateApplication(match.record.id, out.patch as Partial<Application>);
         toast(isZh ? '已合併到現有申請' : 'Merged into the existing application');
       } else {
-        const created = createApplication(
+        createApplication(
           out.action === 'create' && out.duplicateOf ? { ...payload, notes: [payload.notes, `Possible duplicate of ${out.duplicateOf}`].filter(Boolean).join('\n') } : payload
         );
-        if (created) toast(isZh ? '已加入申請' : 'Application added');
       }
     }
     setShowForm(false);
@@ -386,8 +386,10 @@ export const ApplicationsPage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-semibold text-slate-900">{app.jobTitle}</h3>
-                  <div className="text-sm text-slate-600">{app.company}</div>
+                  <button type="button" onClick={() => openApplication(app.id)} className="block text-left">
+                    <h3 className="text-base font-semibold text-slate-900 hover:text-indigo-700">{app.jobTitle}</h3>
+                    <div className="text-sm text-slate-600">{app.company} <span className="text-xs font-medium text-indigo-600">· {isZh ? '詳情' : 'Details'} ›</span></div>
+                  </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {getUrgencyBadge(app)}

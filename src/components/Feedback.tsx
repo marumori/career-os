@@ -186,7 +186,7 @@ export const FeedbackHost: React.FC = () => {
         <div
           key={current.id}
           role="status"
-          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-md animate-[toastIn_.22s_ease-out] items-center gap-3 rounded-2xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-xl backdrop-blur md:bottom-6"
+          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[75] mx-auto flex max-w-md animate-[toastIn_.22s_ease-out] items-center gap-3 rounded-2xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-xl backdrop-blur md:bottom-6"
         >
           <CheckCircle2 className={`h-5 w-5 shrink-0 ${current.tone === 'error' ? 'text-rose-400' : 'text-emerald-400'}`} />
           <span className="min-w-0 flex-1 leading-snug">{current.message}</span>

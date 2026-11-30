@@ -21,7 +21,16 @@ import { DEFAULT_SETTINGS } from '../lib/config/defaults';
 import { importLinkedInJobs, saveSingleJob } from '../lib/linkedin/linkedin';
 import { convertCvToMarkdown, markdownFileName } from '../lib/cv/toMarkdown';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
-import { confirmSheet } from '../components/Feedback';
+import { confirmSheet, toast } from '../components/Feedback';
+import { label } from '../lib/i18n/labels';
+import {
+  afterApplicationCreated,
+  afterApplicationStatusChanged,
+  afterInterviewCreated,
+  afterInterviewStatusChanged,
+  suggestStatusFromInterview,
+  upsertContactFromSender
+} from '../lib/automation/automation';
 import { DEFAULT_CAREER_PROFILE, dismissRecoveryIssues, localWorkspace, readRecoveryIssues, RecoveryIssue } from '../lib/storage/localWorkspace';
 import { appendAuditEvent } from '../lib/audit/auditService';
 import {
@@ -115,6 +124,8 @@ interface WorkspaceContextValue {
   updateAction: (id: string, patch: Partial<ActionItem>) => void;
   deleteAction: (id: string) => void;
   createInterview: (input: Omit<InterviewRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  /** Keeps the sender of a message as a contact linked to the application. Returns their name when new. */
+  linkContactFromSender: (sender: string, applicationId: string) => { name: string; created: boolean } | null;
   updateInterview: (id: string, patch: Partial<InterviewRecord>) => void;
   deleteInterview: (id: string) => void;
   createContact: (input: Omit<ContactRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
@@ -572,10 +583,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       .slice(0, 3)
       .map((k) => k.term)
       .join(', ');
+    // Target roles are the user's own words: only fill them in when empty, never overwrite.
+    const current = localWorkspace.loadAll().careerProfile.targetRoles?.trim();
     localWorkspace.updateCareerProfile({
       ...(cvText !== undefined ? { cvRawText: cvText } : {}),
       atsKeywords: keywords,
-      targetRoles: topSelected
+      ...(current ? {} : { targetRoles: topSelected })
     });
   }, []);
 
@@ -837,21 +850,78 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setErrorMessage(null);
       try {
         const created = localWorkspace.createApplication(input);
+        const followUp = afterApplicationCreated(created, localWorkspace.loadAll());
         reloadSilently();
         scheduleAutoSheetSync();
+        if (followUp) {
+          const zh = data.settings.language === 'zh-HK';
+          const when = new Date(`${followUp.dueDate}T12:00:00`).toLocaleDateString(zh ? 'zh-HK' : 'en-GB', { day: 'numeric', month: 'short' });
+          toast(zh ? `已加入申請，並設定 ${when} 跟進提醒。` : `Application added. Follow-up reminder set for ${when}.`);
+        }
         return created;
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to create application');
         return null;
       }
     },
-    updateApplication: (id, patch, isMeaningfulActivity = true) => safeRun(() => localWorkspace.updateApplication(id, patch, isMeaningfulActivity), true),
+    updateApplication: (id, patch, isMeaningfulActivity = true) =>
+      safeRun(() => {
+        const before = localWorkspace.loadAll().applications.find((a) => a.id === id);
+        const updated = localWorkspace.updateApplication(id, patch, isMeaningfulActivity);
+        if (before && updated && patch.status && patch.status !== before.status) afterApplicationStatusChanged(updated, before.status, localWorkspace.loadAll());
+      }, true),
     deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id), true),
     createAction: (input) => safeRun(() => localWorkspace.createAction(input), true),
     updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch), true),
     deleteAction: (id) => safeRun(() => localWorkspace.softDeleteAction(id), true),
-    createInterview: (input) => safeRun(() => localWorkspace.createInterview(input), true),
-    updateInterview: (id, patch) => safeRun(() => localWorkspace.updateInterview(id, patch), true),
+    createInterview: (input) =>
+      safeRun(() => {
+        const iv = localWorkspace.createInterview(input);
+        const res = afterInterviewCreated(iv, localWorkspace.loadAll());
+        const zh = data.settings.language === 'zh-HK';
+        const parts = [
+          res.actions.length ? (zh ? `已加入 ${res.actions.length} 個準備及答謝待辦` : `${res.actions.length} prep and thank-you to-dos added`) : '',
+          res.movedTo ? (zh ? '申請已改為「面試中」' : 'application moved to Interviewing') : ''
+        ].filter(Boolean);
+        if (parts.length) toast(zh ? `面試已加入：${parts.join('，')}。` : `Interview added: ${parts.join(', ')}.`);
+      }, true),
+    linkContactFromSender: (sender, applicationId) => {
+      const now = localWorkspace.loadAll();
+      const app = now.applications.find((a) => a.id === applicationId && !a.deletedAt);
+      if (!app) return null;
+      try {
+        const res = upsertContactFromSender(sender, app, now);
+        reloadSilently();
+        scheduleAutoSheetSync();
+        return res ? { name: res.contact.fullName, created: res.created } : null;
+      } catch {
+        return null;
+      }
+    },
+    updateInterview: (id, patch) =>
+      safeRun(() => {
+        const before = localWorkspace.loadAll().interviews.find((i) => i.id === id);
+        const iv = localWorkspace.updateInterview(id, patch);
+        if (!iv || !before || !patch.status || patch.status === before.status) return;
+        const now = localWorkspace.loadAll();
+        afterInterviewStatusChanged(iv, now);
+        const app = now.applications.find((a) => a.id === iv.linkedApplicationId && !a.deletedAt);
+        const next = suggestStatusFromInterview(iv, app);
+        if (app && next) {
+          const zh = now.settings.language === 'zh-HK';
+          toast({
+            message: zh ? `要把 ${app.company} 的申請改為「${label(next, true)}」嗎？` : `Mark the ${app.company} application as ${next}?`,
+            actionLabel: zh ? '更新' : 'Update',
+            onAction: () => {
+              const prev = app.status;
+              localWorkspace.updateApplication(app.id, { status: next });
+              afterApplicationStatusChanged({ ...app, status: next }, prev, localWorkspace.loadAll());
+              reloadSilently();
+              scheduleAutoSheetSync();
+            }
+          });
+        }
+      }, true),
     deleteInterview: (id) => safeRun(() => localWorkspace.deleteInterview(id), true),
     createContact: (input) => safeRun(() => localWorkspace.createContact(input), true),
     updateContact: (id, patch) => safeRun(() => localWorkspace.updateContact(id, patch), true),

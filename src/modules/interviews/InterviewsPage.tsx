@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Calendar, Plus, Trash2, CheckCircle2, Clock } from 'lucide-react';
+import { Calendar, CalendarPlus, Plus, Trash2, CheckCircle2, Clock } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { toast } from '../../components/Feedback';
 import { label } from '../../lib/i18n/labels';
 import { InterviewRecord } from '../../types';
+import { downloadText } from '../../components/CopyButton';
+import { icsFileName, interviewToIcs } from '../../lib/calendar/ics';
+import { openApplication } from '../applications/ApplicationDetail';
 
 const IV_TYPE_ZH: Record<string, string> = {
   'HR Screening': 'HR 初步面試',
@@ -151,7 +154,11 @@ export const InterviewsPage: React.FC = () => {
                   <span className="hidden font-mono text-xs text-slate-400 sm:inline">{item.id}</span>
                   <span className="font-semibold text-slate-900">{item.company} · {item.jobTitle}</span>
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">R{item.roundNumber} · {item.interviewType}</span>
-                  {item.linkedApplicationId && <span className="font-mono text-xs text-indigo-600">{item.linkedApplicationId}</span>}
+                  {item.linkedApplicationId && (
+                    <button type="button" onClick={() => openApplication(item.linkedApplicationId!)} className="text-xs font-medium text-indigo-600 hover:underline">
+                      {isZh ? '申請詳情 ›' : 'Application ›'}
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> {item.scheduledAt.replace('T', ' ')}</span>
@@ -173,16 +180,24 @@ export const InterviewsPage: React.FC = () => {
                   type="button"
                   onClick={() => createAction({
                     title: `Follow up: ${item.company} (${item.roundName})`,
-                    actionType: 'Follow-up',
+                    actionType: 'Follow Up',
                     priority: 'High',
                     status: 'Pending',
                     dueDate: new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10),
-                    linkedRecordId: item.id
+                    linkedRecordId: item.linkedApplicationId ?? item.id
                   })}
                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {isZh ? '建立跟進' : 'Add Follow-up'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadText(icsFileName(item), interviewToIcs(item, data.settings.timezone || 'Asia/Hong_Kong'), 'text/calendar')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  {isZh ? '加到日曆' : 'Add to calendar'}
                 </button>
                 <button type="button" onClick={() => deleteInterview(item.id)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600">
                   <Trash2 className="h-4 w-4" />

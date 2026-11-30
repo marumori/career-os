@@ -32,6 +32,7 @@ export const EvidenceInboxPage: React.FC = () => {
     deleteEvidenceInboxItem,
     updateApplication,
     createInterview,
+    linkContactFromSender,
     pullFromGoogleSheets,
     googleConnection,
     isSyncing,
@@ -119,6 +120,7 @@ export const EvidenceInboxPage: React.FC = () => {
       confirmedAt: willApply ? new Date().toISOString() : null
     });
     if (willApply && app) updateApplication(app.id, { status: draft.suggestedStatus });
+    const person = app && draft.sender ? linkContactFromSender(draft.sender, app.id) : null;
     const iv = draft.interview;
     if (iv && addInterview && app) {
       createInterview({
@@ -134,11 +136,12 @@ export const EvidenceInboxPage: React.FC = () => {
       });
     }
     toast(
-      iv && addInterview && app
+      (iv && addInterview && app
         ? L(`Saved. Interview added for ${fmtWhen(iv.scheduledAt)}.`, `已儲存，並加入 ${fmtWhen(iv.scheduledAt)} 的面試。`)
         : willApply
           ? L(`Saved. ${app?.company} is now ${draft.suggestedStatus}.`, `已儲存，${app?.company} 已改為「${label(draft.suggestedStatus, true)}」。`)
-          : L('Saved to review later.', '已儲存，稍後處理。')
+          : L('Saved to review later.', '已儲存，稍後處理。')) +
+        (person?.created ? L(` ${person.name} added to Contacts.`, ` 已把 ${person.name} 加到聯絡人。`) : '')
     );
     setText('');
     setDraft(null);

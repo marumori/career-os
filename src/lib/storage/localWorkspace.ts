@@ -352,7 +352,7 @@ export const localWorkspace = {
     id: string,
     patch: Partial<Application>,
     isMeaningfulActivity = true,
-    actor: 'user' | 'sync' = 'user'
+    actor: 'user' | 'sync' | 'system' = 'user'
   ): Application {
     const list = readJson<Application[]>(KEYS.applications, []);
     const idx = list.findIndex((a) => a.id === id);
@@ -405,7 +405,8 @@ export const localWorkspace = {
   },
 
   createAction(
-    input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>
+    input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>,
+    actor: 'user' | 'system' = 'user'
   ): ActionItem {
     const now = new Date().toISOString();
     const record: ActionItem = {
@@ -421,6 +422,7 @@ export const localWorkspace = {
     appendAuditEvent({
       eventType: 'CREATE',
       action: 'Create Action',
+      actor,
       module: 'actions',
       recordId: record.id,
       operation: 'actions.create',
@@ -429,7 +431,7 @@ export const localWorkspace = {
     return record;
   },
 
-  updateAction(id: string, patch: Partial<ActionItem>): ActionItem {
+  updateAction(id: string, patch: Partial<ActionItem>, actor: 'user' | 'system' = 'user'): ActionItem {
     const list = readJson<ActionItem[]>(KEYS.actions, []);
     const idx = list.findIndex((a) => a.id === id);
     if (idx === -1) throw new Error(`Action ${id} not found`);
@@ -448,6 +450,7 @@ export const localWorkspace = {
     appendAuditEvent({
       eventType: 'UPDATE',
       action: 'Update Action',
+      actor,
       module: 'actions',
       recordId: id,
       operation: 'actions.update',

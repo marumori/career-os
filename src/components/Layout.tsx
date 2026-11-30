@@ -24,6 +24,7 @@ import { ModuleId } from '../types';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { LocalWorkspaceBanner } from './LocalWorkspaceBanner';
 import { FeedbackHost } from './Feedback';
+import { ApplicationDetailHost } from '../modules/applications/ApplicationDetail';
 import { ErrorBanner, RefreshButton } from './StateViews';
 
 interface LayoutProps {
@@ -345,6 +346,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
       )}
+      <ApplicationDetailHost />
       <FeedbackHost />
     </div>
   );
