@@ -21,7 +21,8 @@ import { DEFAULT_SETTINGS } from '../lib/config/defaults';
 import { importLinkedInJobs, saveSingleJob } from '../lib/linkedin/linkedin';
 import { convertCvToMarkdown, markdownFileName } from '../lib/cv/toMarkdown';
 import { TRANSLATIONS, Translations } from '../lib/i18n/translations';
-import { DEFAULT_CAREER_PROFILE, localWorkspace } from '../lib/storage/localWorkspace';
+import { confirmSheet } from '../components/Feedback';
+import { DEFAULT_CAREER_PROFILE, dismissRecoveryIssues, localWorkspace, readRecoveryIssues, RecoveryIssue } from '../lib/storage/localWorkspace';
 import { appendAuditEvent } from '../lib/audit/auditService';
 import {
   evaluateJobAtsFit,
@@ -126,6 +127,10 @@ interface WorkspaceContextValue {
   updateEvidenceInboxItem: (id: string, patch: Partial<EvidenceInboxItem>) => void;
   deleteEvidenceInboxItem: (id: string) => void;
   restoreSnapshot: (rawJson: string) => { restoredCounts: Record<string, number> };
+  previewSnapshot: (rawJson: string) => { exportedAt?: string; counts: Record<string, number> };
+  /** Parts of the saved data that could not be read and were set aside. */
+  recoveryIssues: RecoveryIssue[];
+  dismissRecoveryIssues: () => void;
   uploadCvToDrive: (file: File, label: string, targetFocus?: string, notes?: string) => Promise<void>;
   /** Converts any CV (.pdf/.docx/.md) to Markdown, saves it as a CV version (default if first or makePrimary), and uploads the .md to the user's Drive when connected. */
   addCvFromFile: (
@@ -388,21 +393,38 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 0) Bulk import from a LinkedIn search results page
       const liBulk = hashParams.get('li_bulk');
       if (liBulk) {
+        // Clear the link first so a reload cannot import twice.
+        window.history.replaceState({}, '', '/#/opportunities');
+        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }));
+        const zh = current0().settings.language === 'zh-HK';
+        let jobs: { t: string; c: string; l?: string; u?: string; id?: string }[] = [];
         try {
-          const jobs = JSON.parse(liBulk) as { t: string; c: string; l?: string; u?: string; id?: string }[];
+          const parsed = JSON.parse(liBulk);
+          jobs = Array.isArray(parsed) ? parsed.filter((j) => j && typeof j === 'object').slice(0, 200) : [];
+        } catch {
+          jobs = [];
+        }
+        if (!jobs.length) {
+          setErrorMessage('Could not read the LinkedIn import. Please run the bookmarklet again.');
+          return;
+        }
+        // Any website can link here, so a bulk import is only saved after the user agrees.
+        const sample = jobs.slice(0, 3).map((j) => `${String(j.t ?? '').slice(0, 60)} @ ${String(j.c ?? '').slice(0, 40)}`).join('\n');
+        void confirmSheet({
+          title: zh ? `從 LinkedIn 匯入 ${jobs.length} 個職位？` : `Import ${jobs.length} jobs from LinkedIn?`,
+          body: `${sample}${jobs.length > 3 ? (zh ? `\n…及另外 ${jobs.length - 3} 個` : `\n…and ${jobs.length - 3} more`) : ''}`,
+          confirmLabel: zh ? '匯入' : 'Import'
+        }).then((ok) => {
+          if (!ok) return;
           const res = importLinkedInJobs(jobs);
           reloadSilently();
           scheduleAutoSheetSync();
           setSyncNotice(
-            current0().settings.language === 'zh-HK'
+            zh
               ? `已從 LinkedIn 匯入 ${res.added} 個職位${res.skipped ? `（${res.skipped} 個已存在）` : ''}，並計算 ATS Fit。下一步：在「職位」揀選要申請的職位。`
               : `Imported ${res.added} LinkedIn jobs${res.skipped ? ` (${res.skipped} already saved)` : ''} with ATS fit scores. Next: pick the ones to apply for in Jobs.`
           );
-        } catch {
-          setErrorMessage('Could not read the LinkedIn import. Please run the bookmarklet again.');
-        }
-        window.history.replaceState({}, '', '/#/opportunities');
-        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }));
+        });
         return;
       }
 
@@ -662,6 +684,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [reloadSilently, syncProfileFromKeywords]
   );
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const recoveryIssues = useMemo(() => readRecoveryIssues(), [data]);
+
   const value: WorkspaceContextValue = {
     data,
     refreshState,
@@ -840,7 +865,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     restoreSnapshot: (rawJson) => {
       const res = localWorkspace.restoreSnapshot(rawJson);
       reloadSilently();
+      scheduleAutoSheetSync();
       return res;
+    },
+    previewSnapshot: (rawJson) => localWorkspace.previewSnapshot(rawJson),
+    recoveryIssues,
+    dismissRecoveryIssues: () => {
+      dismissRecoveryIssues();
+      reloadSilently();
     },
     uploadCvToDrive: async (file: File, label: string, targetFocus?: string, notes?: string) => {
       await addCvFromFileInternal(file, { label, targetFocus, notes });

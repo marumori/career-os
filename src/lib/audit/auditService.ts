@@ -144,7 +144,7 @@ export function trimAuditLogs(logs: AuditEvent[], max = MAX_LOCAL_AUDIT_ENTRIES)
 export function mergeAuditLogs(remote: AuditEvent[]): number {
   const local = readAuditLogs();
   const seen = new Set(local.map((l) => l.auditId));
-  const fresh = remote.filter((r) => r && r.auditId && !seen.has(r.auditId));
+  const fresh = remote.filter((r) => r && typeof r.auditId === 'string' && typeof r.timestamp === 'string' && !seen.has(r.auditId));
   if (!fresh.length) return 0;
   try {
     localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(trimAuditLogs([...local, ...fresh].sort((a, b) => b.timestamp.localeCompare(a.timestamp)))));

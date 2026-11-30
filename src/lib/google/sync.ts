@@ -1,5 +1,5 @@
-import { localWorkspace } from '../storage/localWorkspace';
-import { mergeAuditLogs } from '../audit/auditService';
+import { dismissRecoveryIssues, localWorkspace, readRecoveryIssues } from '../storage/localWorkspace';
+import { appendAuditEvent, mergeAuditLogs } from '../audit/auditService';
 import { readAutoApplyUpdates } from '../updates/updates';
 import { readSheetChanges, SheetChangedError, writeWorkspaceToSheets } from './sheetsSync';
 
@@ -41,6 +41,13 @@ async function syncOnce(spreadsheetId: string): Promise<SyncSummary> {
   }
   const merged = localWorkspace.loadAll();
   const res = await writeWorkspaceToSheets(spreadsheetId, merged, changes.history, changes.fingerprint, changes.audit);
+  // The sheet keeps a full copy of the workspace, so anything that could not be
+  // read on this device has now been filled back in from it.
+  const recovered = readRecoveryIssues();
+  if (recovered.length) {
+    dismissRecoveryIssues();
+    appendAuditEvent({ eventType: 'RESTORE', actor: 'sync', action: 'Recovered unreadable data from Google Sheet', module: 'sync-audit', operation: 'sync.recover', afterMetadata: { areas: recovered.map((i) => i.area) } });
+  }
   return { sheetEdits: changes.sheetEdits, newUpdates: changes.newUpdates.length, autoApplied, applications: res.applicationsCount };
 }
 

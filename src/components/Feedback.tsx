@@ -49,7 +49,11 @@ export function toast(input: ToastInput | string): void {
   window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail }));
 }
 
+let hostMounted = false;
+
 export function confirmSheet(input: ConfirmInput): Promise<boolean> {
+  // Before the app shell is on screen (e.g. during setup) fall back to the browser's own box.
+  if (!hostMounted) return Promise.resolve(window.confirm([input.title, input.body].filter(Boolean).join('\n\n')));
   return new Promise((resolve) => {
     window.dispatchEvent(new CustomEvent(CONFIRM_EVENT, { detail: { ...input, resolve } }));
   });
@@ -155,7 +159,9 @@ export const FeedbackHost: React.FC = () => {
     const onDup = (e: Event) => setDup((e as CustomEvent<DuplicateInput & { resolve: (a: DuplicateAnswer) => void }>).detail);
     window.addEventListener(CONFIRM_EVENT, onConfirm);
     window.addEventListener(DUP_EVENT, onDup);
+    hostMounted = true;
     return () => {
+      hostMounted = false;
       window.removeEventListener(DUP_EVENT, onDup);
       window.removeEventListener(TOAST_EVENT, onToast);
       window.removeEventListener(CONFIRM_EVENT, onConfirm);
@@ -214,7 +220,7 @@ export const FeedbackHost: React.FC = () => {
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
             <h3 className="text-base font-semibold text-slate-900">{ask.title}</h3>
-            {ask.body && <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{ask.body}</p>}
+            {ask.body && <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-slate-600">{ask.body}</p>}
             <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
               <button
                 type="button"

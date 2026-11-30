@@ -10,11 +10,12 @@ import {
   Opportunity,
   PatrolGates,
   PatrolLogEntry,
+  AuditEvent,
   WorkspaceData,
   WorkspaceSettings
 } from '../../types';
 import { DEFAULT_SETTINGS } from '../config/defaults';
-import { appendAuditEvent, diffMetadata, readAuditLogs } from '../audit/auditService';
+import { appendAuditEvent, diffMetadata, mergeAuditLogs, readAuditLogs } from '../audit/auditService';
 import { EntityPrefix } from '../../types';
 import { generateCorrelationId, generateRecordId } from '../ids/idGenerator';
 
@@ -78,31 +79,82 @@ export function exportQuarantinedData(): Record<string, string> {
   return dump;
 }
 
+const RECOVERY_KEY = 'career_os_recovery_issues';
+
+export interface RecoveryIssue {
+  key: string;
+  /** Which part of the workspace, e.g. "applications". */
+  area: string;
+  quarantineKey: string;
+  at: string;
+}
+
+const areaOf = (key: string) => (Object.entries(KEYS).find(([, v]) => v === key)?.[0] ?? key);
+
+export function readRecoveryIssues(): RecoveryIssue[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECOVERY_KEY) ?? '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+export function dismissRecoveryIssues(): void {
+  localStorage.removeItem(RECOVERY_KEY);
+}
+
+/**
+ * Data that cannot be read is never silently replaced. The damaged copy is moved
+ * aside (once, so it cannot fill storage), the user is told which part is
+ * affected, and they can restore it from the Google Sheet or a backup file.
+ */
+function quarantine(key: string, raw: string, reason: string): void {
+  try {
+    const quarantineKey = `${QUARANTINE_PREFIX}${key}_${Date.now()}`;
+    localStorage.setItem(quarantineKey, raw);
+    localStorage.removeItem(key);
+    const issues = readRecoveryIssues().filter((i) => i.key !== key);
+    localStorage.setItem(RECOVERY_KEY, JSON.stringify([...issues, { key, area: areaOf(key), quarantineKey, at: new Date().toISOString() }]));
+    appendAuditEvent({
+      eventType: 'ERROR',
+      actor: 'system',
+      action: 'Saved data could not be read',
+      module: 'settings',
+      operation: 'localWorkspace.readJson',
+      result: 'ERROR',
+      errorCode: reason,
+      afterMetadata: { area: areaOf(key), quarantineKey }
+    });
+  } catch {
+    // Storage full: leave the damaged value where it is rather than lose it.
+  }
+}
+
 function readJson<T>(key: string, fallback: T): T {
   const raw = localStorage.getItem(key);
   if (!raw) return fallback;
+  let parsed: unknown;
   try {
-    return JSON.parse(raw) as T;
+    parsed = JSON.parse(raw);
   } catch {
-    // P0 Corrupt Storage Recovery: quarantine raw payload without silently destroying it
-    try {
-      const quarantineKey = `${QUARANTINE_PREFIX}${key}_${Date.now()}`;
-      localStorage.setItem(quarantineKey, raw);
-      appendAuditEvent({
-        eventType: 'SYSTEM',
-        actor: 'system',
-        action: 'Quarantined Corrupt Local Storage',
-        module: 'settings',
-        operation: 'localWorkspace.readJson',
-        result: 'ERROR',
-        errorCode: 'CORRUPT_LOCAL_JSON',
-        afterMetadata: { key, quarantineKey }
-      });
-    } catch {
-      // If quota is also full, still return fallback safely
-    }
+    quarantine(key, raw, 'CORRUPT_LOCAL_JSON');
     return fallback;
   }
+  if (Array.isArray(fallback)) {
+    if (!Array.isArray(parsed)) {
+      quarantine(key, raw, 'UNEXPECTED_SHAPE');
+      return fallback;
+    }
+    // Drop entries that are not records, so one bad item cannot break every page.
+    const needsId = (COLLECTIONS as readonly string[]).includes(areaOf(key));
+    return parsed.filter((r) => r && typeof r === 'object' && (!needsId || typeof (r as { id?: unknown }).id === 'string')) as T;
+  }
+  if (fallback && typeof fallback === 'object' && (!parsed || typeof parsed !== 'object')) {
+    quarantine(key, raw, 'UNEXPECTED_SHAPE');
+    return fallback;
+  }
+  return parsed as T;
 }
 
 function writeJson<T>(key: string, value: T): void {
@@ -639,22 +691,35 @@ export const localWorkspace = {
     writeJson(KEYS.evidenceInbox, list.map((e) => (e.id === id ? { ...e, deletedAt: now, updatedAt: now } : e)));
     appendAuditEvent({ eventType: 'DELETE', action: 'Delete Evidence Inbox Item', module: 'evidence', recordId: id, operation: 'localWorkspace.deleteEvidenceInboxItem', beforeMetadata: (() => { const i = list.find((x) => x.id === id); return i ? { sourceChannel: i.sourceChannel, status: i.status, matchedApplicationId: i.matchedApplicationId } : undefined; })() });
   },
+  /** Reads a backup file without changing anything, so the user can see what it holds first. */
+  previewSnapshot(rawJson: string): { exportedAt?: string; counts: Record<string, number> } {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      throw new Error('This file is not a Career OS backup (it is not valid JSON).');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('This file is not a Career OS backup.');
+    const counts: Record<string, number> = {};
+    for (const name of COLLECTIONS) {
+      const v = parsed[name];
+      if (v === undefined) continue;
+      if (!Array.isArray(v)) throw new Error(`This backup is damaged: "${name}" is not a list.`);
+      counts[name] = v.filter((r) => r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string').length;
+    }
+    if (!Object.keys(counts).length && !parsed.careerProfile) throw new Error('This file is not a Career OS backup.');
+    return { exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : undefined, counts };
+  },
+
   restoreSnapshot(rawJson: string): { restoredCounts: Record<string, number> } {
+    const { counts } = this.previewSnapshot(rawJson);
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid snapshot format.');
+    // Keep what is here now, in case the backup was the wrong one.
     const preRestoreKey = `${QUARANTINE_PREFIX}pre_restore_${Date.now()}`;
-    try { localStorage.setItem(preRestoreKey, this.exportSnapshot()); } catch { /* ignore */ }
-    const restoredCounts: Record<string, number> = {};
-    const arrayMap: Array<[string, string]> = [
-      ['opportunities', KEYS.opportunities], ['applications', KEYS.applications], ['actions', KEYS.actions],
-      ['interviews', KEYS.interviews], ['contacts', KEYS.contacts], ['careerEvidence', KEYS.careerEvidence],
-      ['evidenceInbox', KEYS.evidenceInbox], ['cvVersions', KEYS.cvVersions]
-    ];
-    for (const [field, storageKey] of arrayMap) {
-      if (Array.isArray(parsed[field])) {
-        writeJson(storageKey, parsed[field]);
-        restoredCounts[field] = (parsed[field] as unknown[]).length;
-      }
+    try { localStorage.setItem(preRestoreKey, this.exportSnapshot()); } catch { /* storage full: restore anyway */ }
+    for (const name of COLLECTIONS) {
+      if (!Array.isArray(parsed[name])) continue;
+      writeJson(KEYS[name], (parsed[name] as unknown[]).filter((r) => r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string'));
     }
     if (parsed.careerProfile && typeof parsed.careerProfile === 'object') {
       writeJson(KEYS.careerProfile, { ...DEFAULT_CAREER_PROFILE, ...(parsed.careerProfile as Partial<CareerProfile>) });
@@ -662,8 +727,14 @@ export const localWorkspace = {
     if (parsed.settings && typeof parsed.settings === 'object') {
       writeJson(KEYS.settings, { ...DEFAULT_SETTINGS, ...(parsed.settings as Partial<WorkspaceSettings>) });
     }
-    appendAuditEvent({ eventType: 'RESTORE', actor: 'user', action: 'Restore Workspace from JSON Snapshot', module: 'settings', operation: 'localWorkspace.restoreSnapshot', afterMetadata: { restoredCounts, preRestoreKey } });
-    return { restoredCounts };
+    if (Array.isArray(parsed.patrolLogs)) writeJson(KEYS.patrolLogs, parsed.patrolLogs.filter((r) => r && typeof r === 'object'));
+    if (Array.isArray(parsed.auditLogs)) mergeAuditLogs(parsed.auditLogs as AuditEvent[]);
+    const restored = new Set(Object.keys(counts).map((n) => KEYS[n as CollectionName] as string));
+    const left = readRecoveryIssues().filter((i) => !restored.has(i.key) && i.area !== 'careerProfile' && i.area !== 'settings');
+    if (left.length) localStorage.setItem(RECOVERY_KEY, JSON.stringify(left));
+    else dismissRecoveryIssues();
+    appendAuditEvent({ eventType: 'RESTORE', actor: 'user', action: 'Restore Workspace from backup file', module: 'settings', operation: 'localWorkspace.restoreSnapshot', afterMetadata: { restoredCounts: counts, exportedAt: parsed.exportedAt, preRestoreKey } });
+    return { restoredCounts: counts };
   },
 
   exportSnapshot(): string {
