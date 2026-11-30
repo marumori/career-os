@@ -34,7 +34,8 @@ import {
   fetchOAuthConfig,
   hasLiveGoogleToken,
   pickExistingSpreadsheet,
-  readGoogleConnection
+  readGoogleConnection,
+  saveGoogleConnection
 } from '../lib/google/oauth';
 import {
   appendPatrolLogToSheets,
@@ -42,6 +43,7 @@ import {
   findOrCreateCareerSpreadsheet,
 } from '../lib/google/sheetsSync';
 import { syncWithSheet } from '../lib/google/sync';
+import { checkWorkspaceOwner, clearBrowserWorkspace, maskEmail, readWorkspaceOwner, setWorkspaceOwner } from '../lib/storage/workspaceOwner';
 import {
   clearSyncError,
   clearSyncHealth,
@@ -90,6 +92,10 @@ interface WorkspaceContextValue {
   sync: { status: SyncStatus; health: SyncHealthRecord };
   /** Signs in to Google again (opens Google's popup) and syncs right away. Call from a click. */
   reconnectAndSync: () => Promise<void>;
+  /** For a shared computer: sends unsynced changes if possible, signs out of Google and removes all Career OS data from this browser. */
+  signOutAndClear: () => Promise<void>;
+  /** The Google account this browser's data belongs to (masked), if any. */
+  workspaceOwner: string | null;
   clearSyncNotice: () => void;
   setLanguage: (lang: Language) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
@@ -236,6 +242,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (!conn.connected || !conn.spreadsheetId) return false;
     if (!hasLiveGoogleToken()) return false;
     if (bgSyncingRef.current) return false;
+    // Workspaces connected before owner checks existed belong to the account already signed in.
+    if (!readWorkspaceOwner() && conn.userEmail) setWorkspaceOwner(conn.userEmail);
     bgSyncingRef.current = true;
     setBgSyncing(true);
     markSyncAttempt();
@@ -280,6 +288,39 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       bgSyncingRef.current = false;
       setBgSyncing(false);
     }
+  }, []);
+
+  /**
+   * Google sign-in that refuses a second person on the same browser: their
+   * sheet must never receive the first person's records.
+   */
+  const signInChecked = useCallback(async (): Promise<GoogleConnectionState> => {
+    const prev = readGoogleConnection();
+    const conn = await connectGoogleAccount();
+    const check = checkWorkspaceOwner(conn.userEmail);
+    if (!check.ok) {
+      await disconnectGoogleAccount();
+      if (prev.connected) saveGoogleConnection({ ...prev });
+      setGoogleConnection(readGoogleConnection());
+      setLiveToken(false);
+      appendAuditEvent({
+        eventType: 'ERROR',
+        action: 'Blocked sign-in with a different Google account',
+        module: 'integrations',
+        operation: 'google.oauth.ownerCheck',
+        result: 'ERROR',
+        errorCode: 'WORKSPACE_OWNER_MISMATCH',
+        dataSource: 'google_sheets'
+      });
+      const zh = localWorkspace.loadAll('init').settings.language === 'zh-HK';
+      throw new Error(
+        zh
+          ? `此瀏覽器的 Career OS 資料屬於 ${maskEmail(check.owner)}。請用該帳戶登入；如要給另一人使用，請先在「Google 與同步」按「登出並清除此瀏覽器」。`
+          : `The Career OS data in this browser belongs to ${maskEmail(check.owner)}. Sign in with that account, or use "Sign out and clear this browser" in Google & Sync before someone else uses it.`
+      );
+    }
+    if (check.firstTime && conn.userEmail) setWorkspaceOwner(conn.userEmail);
+    return conn;
   }, []);
 
   // Automatic check for changes your AI patrol (or you) made in the Sheet:
@@ -659,7 +700,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     reconnectAndSync: async () => {
       setErrorMessage(null);
       try {
-        const conn = await connectGoogleAccount();
+        const conn = await signInChecked();
         setGoogleConnection(conn);
         setLiveToken(true);
         setSyncHealth(clearSyncError());
@@ -668,6 +709,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setErrorMessage(err instanceof Error ? err.message : 'Google sign-in failed');
       }
     },
+    signOutAndClear: async () => {
+      setErrorMessage(null);
+      setIsSyncing(true);
+      try {
+        // Last chance to send unsynced changes to the owner's own sheet.
+        if (readSyncHealth().pending) await backgroundSync('change');
+        await disconnectGoogleAccount();
+      } catch {
+        /* signing out still goes ahead */
+      } finally {
+        clearBrowserWorkspace();
+        setIsSyncing(false);
+        window.location.replace('/');
+      }
+    },
+    workspaceOwner: (() => {
+      const o = readWorkspaceOwner();
+      return o ? maskEmail(o) : null;
+    })(),
     clearSyncNotice: () => setSyncNotice(null),
     setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language }), true),
     updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch), true),
@@ -867,7 +927,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     connectGoogle: async () => {
       await runSyncAction(async () => {
-        const conn = await connectGoogleAccount();
+        const conn = await signInChecked();
         setGoogleConnection(conn);
         setLiveToken(true);
         setSyncHealth(clearSyncError());

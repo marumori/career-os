@@ -13,6 +13,7 @@ import {
   Table2
 } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { confirmSheet } from '../../components/Feedback';
 
 export const IntegrationsPage: React.FC = () => {
   const {
@@ -24,6 +25,8 @@ export const IntegrationsPage: React.FC = () => {
     clearSyncNotice,
     connectGoogle,
     disconnectGoogle,
+    signOutAndClear,
+    workspaceOwner,
     createGoogleSheet,
     bindGoogleSheet,
     pickGoogleSheet,
@@ -90,6 +93,11 @@ export const IntegrationsPage: React.FC = () => {
                     {googleConnection.userName
                       ? `${googleConnection.userName} (${googleConnection.userEmail ?? ''})`
                       : googleConnection.userEmail ?? (isZh ? '已連接 Google 帳戶' : 'Google Account Connected')}
+                  {workspaceOwner && (
+                    <span className="block text-[11px] font-normal text-slate-500">
+                      {isZh ? `此瀏覽器的資料只供 ${workspaceOwner} 使用` : `This browser's data belongs to ${workspaceOwner}`}
+                    </span>
+                  )}
                   </span>
                 </div>
               )}
@@ -127,6 +135,25 @@ export const IntegrationsPage: React.FC = () => {
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>{isZh ? '中斷連接' : 'Disconnect'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={async () => {
+                  const ok = await confirmSheet({
+                    title: isZh ? '登出並清除此瀏覽器？' : 'Sign out and clear this browser?',
+                    body: isZh
+                      ? '適合公用或家人共用的電腦。會先把未同步的改動送到你的 Google Sheet，然後登出，並刪除此瀏覽器內所有 Career OS 資料。你的 Sheet 和 Drive 不受影響，下次登入可以取回。'
+                      : 'For a shared or family computer. Unsynced changes are sent to your Google Sheet first, then you are signed out and every Career OS record is removed from this browser. Your Sheet and Drive are kept, so signing in again brings everything back.',
+                    confirmLabel: isZh ? '登出並清除' : 'Sign out and clear',
+                    danger: true
+                  });
+                  if (ok) await signOutAndClear();
+                }}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{isZh ? '登出並清除此瀏覽器' : 'Sign out and clear this browser'}</span>
               </button>
               </>
             )}
