@@ -3,6 +3,8 @@ import { BellRing, CheckCircle2, ChevronDown, ClipboardPaste, RefreshCw, Sparkle
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { toast } from '../../components/Feedback';
+import { resolveDuplicate } from '../../components/duplicateFlow';
+import { findUpdateDuplicate } from '../../lib/duplicates/duplicates';
 import { EvidenceInboxItem } from '../../types';
 import { canRunInApp, readAiSettings, runAiPrompt } from '../../lib/ai/providers';
 import {
@@ -60,6 +62,25 @@ export const EvidenceInboxPage: React.FC = () => {
   const readMessage = async () => {
     if (!text.trim()) return;
     setReadError(null);
+    const match = findUpdateDuplicate(text, activeEvidenceInbox);
+    if (match) {
+      const out = await resolveDuplicate({
+        match,
+        incoming: {},
+        keys: [],
+        module: 'evidence',
+        isZh,
+        title: ['Already in your updates', '已在你的求職動態內'],
+        existingLabel: `${match.record.subjectOrTitle} · ${new Date(match.record.receivedAt).toLocaleDateString(isZh ? 'zh-HK' : 'en-GB')}`
+      });
+      if (out.action === 'cancel') return;
+      if (out.action === 'open') {
+        if (!['Unreviewed', 'Matched', 'Conflict'].includes(match.record.status)) setShowDone(true);
+        setText('');
+        window.setTimeout(() => document.getElementById(`upd-${match.record.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+        return;
+      }
+    }
     const rules = extractUpdateFromText(text, activeApplications, isZh, activeContacts);
     if (!aiReady) {
       setDraft(rules);
@@ -388,7 +409,7 @@ export const EvidenceInboxPage: React.FC = () => {
           toReview.map((item) => {
             const app = appById(item.matchedApplicationId);
             return (
-              <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+              <div key={item.id} id={`upd-${item.id}`} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   {sourceBadge(item.sourceChannel)}
                   <span className="text-sm font-semibold text-slate-900">{item.subjectOrTitle}</span>
@@ -460,7 +481,7 @@ export const EvidenceInboxPage: React.FC = () => {
               {done.map((item) => {
                 const app = appById(item.matchedApplicationId);
                 return (
-                  <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                  <div key={item.id} id={`upd-${item.id}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                     {sourceBadge(item.sourceChannel)}
                     <span className="font-medium text-slate-800">{item.subjectOrTitle}</span>
                     {app && item.previousStatus && (

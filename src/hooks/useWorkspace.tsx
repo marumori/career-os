@@ -108,7 +108,7 @@ interface WorkspaceContextValue {
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   deleteOpportunity: (id: string) => void;
   createApplication: (input: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deletedAt'>) => Application | null;
-  updateApplication: (id: string, patch: Partial<Application>) => void;
+  updateApplication: (id: string, patch: Partial<Application>, isMeaningfulActivity?: boolean) => void;
   deleteApplication: (id: string) => void;
   createAction: (input: Omit<ActionItem, 'id' | 'createdAt' | 'updatedAt' | 'completedAt' | 'deletedAt'>) => void;
   updateAction: (id: string, patch: Partial<ActionItem>) => void;
@@ -820,7 +820,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return null;
       }
     },
-    updateApplication: (id, patch) => safeRun(() => localWorkspace.updateApplication(id, patch), true),
+    updateApplication: (id, patch, isMeaningfulActivity = true) => safeRun(() => localWorkspace.updateApplication(id, patch, isMeaningfulActivity), true),
     deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id), true),
     createAction: (input) => safeRun(() => localWorkspace.createAction(input), true),
     updateAction: (id, patch) => safeRun(() => localWorkspace.updateAction(id, patch), true),

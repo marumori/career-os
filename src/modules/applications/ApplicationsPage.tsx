@@ -17,6 +17,8 @@ const STATUS_PILL: Record<string, string> = {
 import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
 import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
+import { resolveDuplicate } from '../../components/duplicateFlow';
+import { APPLICATION_MERGE_KEYS, findApplicationDuplicate } from '../../lib/duplicates/duplicates';
 
 export const ApplicationsPage: React.FC = () => {
   const {
@@ -103,7 +105,7 @@ export const ApplicationsPage: React.FC = () => {
     setShowForm(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.company.trim() || !form.jobTitle.trim()) return;
     const payload = {
@@ -114,7 +116,26 @@ export const ApplicationsPage: React.FC = () => {
     if (editingId) {
       updateApplication(editingId, payload);
     } else {
-      createApplication(payload);
+      const match = findApplicationDuplicate(payload, activeApplications);
+      const out = await resolveDuplicate({
+        match,
+        incoming: payload,
+        keys: APPLICATION_MERGE_KEYS,
+        module: 'applications',
+        isZh,
+        title: ['You already track this application', '你已在追蹤這個申請']
+      });
+      if (out.action === 'cancel') return;
+      if (out.action === 'open' && match) setQuery(match.record.id);
+      else if (out.action === 'merged' && match) {
+        updateApplication(match.record.id, out.patch as Partial<Application>);
+        toast(isZh ? '已合併到現有申請' : 'Merged into the existing application');
+      } else {
+        const created = createApplication(
+          out.action === 'create' && out.duplicateOf ? { ...payload, notes: [payload.notes, `Possible duplicate of ${out.duplicateOf}`].filter(Boolean).join('\n') } : payload
+        );
+        if (created) toast(isZh ? '已加入申請' : 'Application added');
+      }
     }
     setShowForm(false);
     resetForm();
