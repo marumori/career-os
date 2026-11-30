@@ -4,7 +4,7 @@ import { ActionItem } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { formatDateBySetting } from '../../lib/config/defaults';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
 
 export const ActionsPage: React.FC = () => {
@@ -70,7 +70,6 @@ export const ActionsPage: React.FC = () => {
           <p className="text-sm text-slate-500">{t.actions.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <RefreshButton />
           <button
             type="button"
             onClick={() => setShowForm((s) => !s)}

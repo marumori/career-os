@@ -1,6 +1,6 @@
 import React from 'react';
 import { useWorkspace } from '../../hooks/useWorkspace';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 
 export const SyncAuditPage: React.FC = () => {
   const { t, data } = useWorkspace();
@@ -12,7 +12,6 @@ export const SyncAuditPage: React.FC = () => {
           <h1 className="text-xl font-bold text-slate-900">{t.audit.title}</h1>
           <p className="text-sm text-slate-500">{t.audit.subtitle}</p>
         </div>
-        <RefreshButton />
       </div>
 
       {data.auditLogs.length === 0 ? (

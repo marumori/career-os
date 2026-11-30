@@ -43,6 +43,18 @@ import {
 } from '../lib/google/sheetsSync';
 import { syncWithSheet } from '../lib/google/sync';
 import {
+  clearSyncError,
+  clearSyncHealth,
+  markSyncAttempt,
+  markSyncError,
+  markSyncOk,
+  markSyncPending,
+  readSyncHealth,
+  SyncHealthRecord,
+  SyncStatus,
+  syncStatus
+} from '../lib/google/syncHealth';
+import {
   createCareerDriveFolder,
   downloadDriveFileForAts,
   DriveFileSummary,
@@ -72,7 +84,12 @@ interface WorkspaceContextValue {
   primaryCv: CvVersion | null;
   activeAtsKeywords: AtsKeyword[];
   overdueActionsCount: number;
+  /** Re-reads this device and, when signed in to Google, syncs the sheet. Never runs AI or creates to-dos itself. */
   refresh: () => void;
+  /** Current Google Sheet sync state, for the status line shown on every page. */
+  sync: { status: SyncStatus; health: SyncHealthRecord };
+  /** Signs in to Google again (opens Google's popup) and syncs right away. Call from a click. */
+  reconnectAndSync: () => Promise<void>;
   clearSyncNotice: () => void;
   setLanguage: (lang: Language) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
@@ -196,50 +213,113 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   reloadSilentlyRef.current = reloadSilently;
 
-  // Automatic check for changes your AI patrol (or you) made in the Sheet:
-  // shortly after opening, then every 10 minutes while the tab is visible.
+  const [syncHealth, setSyncHealth] = useState<SyncHealthRecord>(() => readSyncHealth());
+  const [liveToken, setLiveToken] = useState(() => hasLiveGoogleToken());
+  const [bgSyncing, setBgSyncing] = useState(false);
+  const bgSyncingRef = useRef(false);
+
+  // The Google token expires after about an hour; re-check every 30 s so the
+  // status line flips to "sign in again" on time instead of claiming all is well.
   useEffect(() => {
-    const tick = () => {
-      const conn = readGoogleConnection();
-      if (!conn.connected || !conn.spreadsheetId || !hasLiveGoogleToken() || document.hidden) return;
-      syncWithSheet(conn.spreadsheetId)
-        .then((r) => {
-          setGoogleConnection(readGoogleConnection());
-          reloadSilently();
-          if (r.newUpdates > 0 || r.sheetEdits > 0) {
-            setSyncNotice(syncSummary(r, localWorkspace.loadAll('init').settings.language === 'zh-HK'));
-          }
-        })
-        .catch(() => undefined);
+    const id = window.setInterval(() => setLiveToken(hasLiveGoogleToken()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  /**
+   * One background sync with the sheet. Every outcome is recorded: a success
+   * that brought changes, and every failure, go to the audit log; the status
+   * line always shows the last good sync time.
+   */
+  const backgroundSync = useCallback(async (reason: 'open' | 'interval' | 'change' | 'refresh' | 'reconnect'): Promise<boolean> => {
+    const conn = readGoogleConnection();
+    setLiveToken(hasLiveGoogleToken());
+    if (!conn.connected || !conn.spreadsheetId) return false;
+    if (!hasLiveGoogleToken()) return false;
+    if (bgSyncingRef.current) return false;
+    bgSyncingRef.current = true;
+    setBgSyncing(true);
+    markSyncAttempt();
+    const hadError = Boolean(readSyncHealth().lastError);
+    try {
+      const r = await syncWithSheet(conn.spreadsheetId);
+      setSyncHealth(markSyncOk());
+      setGoogleConnection(readGoogleConnection());
+      reloadSilentlyRef.current?.();
+      if (r.newUpdates > 0 || r.sheetEdits > 0 || hadError || reason === 'refresh' || reason === 'reconnect') {
+        appendAuditEvent({
+          eventType: 'SYNC',
+          actor: 'sync',
+          action: `Two-way sync with Google Sheet (${reason})`,
+          module: 'integrations',
+          operation: 'google.sheets.sync',
+          dataSource: 'google_sheets',
+          afterMetadata: r
+        });
+      }
+      if (r.newUpdates > 0 || r.sheetEdits > 0) {
+        setSyncNotice(syncSummary(r, localWorkspace.loadAll('init').settings.language === 'zh-HK'));
+      }
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sheet sync failed';
+      setSyncHealth(markSyncError(msg));
+      setLiveToken(hasLiveGoogleToken());
+      appendAuditEvent({
+        eventType: 'ERROR',
+        actor: 'sync',
+        action: `Google Sheet sync failed (${reason})`,
+        module: 'integrations',
+        operation: 'google.sheets.sync',
+        result: 'ERROR',
+        dataSource: 'google_sheets',
+        errorCode: 'SYNC_FAILED',
+        afterMetadata: { message: msg }
+      });
+      return false;
+    } finally {
+      bgSyncingRef.current = false;
+      setBgSyncing(false);
+    }
+  }, []);
+
+  // Automatic check for changes your AI patrol (or you) made in the Sheet:
+  // shortly after opening, then every 10 minutes while the tab is visible,
+  // and again when the tab comes back to the front.
+  useEffect(() => {
+    const tick = (reason: 'open' | 'interval') => {
+      if (document.hidden) return;
+      void backgroundSync(reason);
     };
-    const first = window.setTimeout(tick, 2500);
-    const every = window.setInterval(tick, 10 * 60 * 1000);
+    const onVisible = () => {
+      if (!document.hidden && readSyncHealth().pending) void backgroundSync('change');
+    };
+    const first = window.setTimeout(() => tick('open'), 2500);
+    const every = window.setInterval(() => tick('interval'), 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(every);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [reloadSilently]);
+  }, [backgroundSync]);
 
   const scheduleAutoSheetSync = useCallback(() => {
     const conn = readGoogleConnection();
+    if (!conn.connected || !conn.spreadsheetId) return;
+    // Remember there is something to send, even while signed out, so it goes on the next sign-in.
+    setSyncHealth(markSyncPending());
     // Background sync only while this tab holds a live Google token; never pop up sign-in on its own.
-    if (!conn.connected || !conn.spreadsheetId || !hasLiveGoogleToken()) return;
+    if (!hasLiveGoogleToken()) {
+      setLiveToken(false);
+      return;
+    }
     if (autoPushTimerRef.current) {
       window.clearTimeout(autoPushTimerRef.current);
     }
     autoPushTimerRef.current = window.setTimeout(() => {
-      const latestConn = readGoogleConnection();
-      if (!latestConn.connected || !latestConn.spreadsheetId) return;
-      syncWithSheet(latestConn.spreadsheetId)
-        .then((r) => {
-          setGoogleConnection(readGoogleConnection());
-          if (r.sheetEdits > 0) reloadSilentlyRef.current?.();
-        })
-        .catch(() => {
-          // Silent background retry next mutation
-        });
+      void backgroundSync('change');
     }, 1500);
-  }, []);
+  }, [backgroundSync]);
 
   useEffect(() => {
     load('init');
@@ -542,7 +622,52 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     primaryCv,
     activeAtsKeywords,
     overdueActionsCount,
-    refresh: () => load('refresh'),
+    refresh: () => {
+      load('refresh');
+      const conn = readGoogleConnection();
+      if (!conn.connected || !conn.spreadsheetId) return;
+      const zh = localWorkspace.loadAll('init').settings.language === 'zh-HK';
+      if (!hasLiveGoogleToken()) {
+        setLiveToken(false);
+        setSyncNotice(
+          zh
+            ? '已重新讀取此裝置的資料。Google Sheet 未同步：請重新登入 Google。'
+            : 'Refreshed this device. Google Sheet not synced: sign in to Google again.'
+        );
+        return;
+      }
+      void backgroundSync('refresh').then((ok) => {
+        if (!ok) {
+          setSyncNotice(
+            zh
+              ? '已重新讀取此裝置的資料，但 Google Sheet 同步失敗，稍後會再試。'
+              : 'Refreshed this device, but the Google Sheet sync failed. It will try again.'
+          );
+        }
+      });
+    },
+    sync: {
+      status: syncStatus({
+        connected: googleConnection.connected,
+        hasSheet: Boolean(googleConnection.spreadsheetId),
+        syncing: bgSyncing || isSyncing,
+        liveToken,
+        health: syncHealth
+      }),
+      health: syncHealth
+    },
+    reconnectAndSync: async () => {
+      setErrorMessage(null);
+      try {
+        const conn = await connectGoogleAccount();
+        setGoogleConnection(conn);
+        setLiveToken(true);
+        setSyncHealth(clearSyncError());
+        await backgroundSync('reconnect');
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Google sign-in failed');
+      }
+    },
     clearSyncNotice: () => setSyncNotice(null),
     setLanguage: (language) => safeRun(() => localWorkspace.updateSettings({ language }), true),
     updateSettings: (patch) => safeRun(() => localWorkspace.updateSettings(patch), true),
@@ -744,6 +869,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await runSyncAction(async () => {
         const conn = await connectGoogleAccount();
         setGoogleConnection(conn);
+        setLiveToken(true);
+        setSyncHealth(clearSyncError());
         appendAuditEvent({
           eventType: 'CONNECT',
           action: 'Connected Google Account (browser-only token)',
@@ -757,6 +884,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         } else {
           setSyncNotice(`Connected Google account${conn.userEmail ? `: ${conn.userEmail}` : ''}.`);
         }
+        // Send anything changed while signed out, and pull the AI patrol's rows, straight away.
+        window.setTimeout(() => void backgroundSync('reconnect'), 0);
       });
     },
     pickGoogleSheet: async () => {
@@ -771,6 +900,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await runSyncAction(async () => {
         const next = await disconnectGoogleAccount();
         setGoogleConnection(next);
+        setSyncHealth(clearSyncHealth());
         appendAuditEvent({
           eventType: 'DISCONNECT',
           action: 'Disconnected Google Account',
@@ -824,6 +954,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const conn = readGoogleConnection();
         if (!conn.spreadsheetId) throw new Error('Create or connect a Google Sheet first.');
         const r = await syncWithSheet(conn.spreadsheetId);
+        setSyncHealth(markSyncOk());
         appendAuditEvent({
           eventType: 'SYNC',
           action: 'Two-way sync with Google Sheet',
@@ -840,6 +971,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const conn = readGoogleConnection();
         if (!conn.spreadsheetId) throw new Error('Create or connect a Google Sheet first.');
         const r = await syncWithSheet(conn.spreadsheetId);
+        setSyncHealth(markSyncOk());
+        appendAuditEvent({
+          eventType: 'SYNC',
+          action: 'Two-way sync with Google Sheet (check for updates)',
+          module: 'integrations',
+          operation: 'google.sheets.sync',
+          dataSource: 'google_sheets',
+          afterMetadata: r
+        });
         setSyncNotice(syncSummary(r, data.settings.language === 'zh-HK'));
       });
     },

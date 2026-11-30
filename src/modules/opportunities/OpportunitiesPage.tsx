@@ -15,7 +15,7 @@ import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { evaluateJobAtsFit } from '../../lib/ats/atsEngine';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 import { REVIEW_JOB_KEY } from '../cvreview/JobDescriptionInput';
 import { LinkedInPanel } from './LinkedInPanel';
 import { confirmSheet, toast } from '../../components/Feedback';
@@ -265,7 +265,6 @@ export const OpportunitiesPage: React.FC = () => {
           <p className="text-sm text-slate-500">{t.opportunities.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <RefreshButton />
           <button
             type="button"
             onClick={() => (showAdd ? setShowAdd(false) : openAdd())}

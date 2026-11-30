@@ -15,7 +15,7 @@ const STATUS_PILL: Record<string, string> = {
   'On Hold': 'bg-amber-100 text-amber-800'
 };
 import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
-import { EmptyState, RefreshButton } from '../../components/StateViews';
+import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
 
 export const ApplicationsPage: React.FC = () => {
@@ -153,7 +153,6 @@ export const ApplicationsPage: React.FC = () => {
           <p className="text-sm text-slate-500">{t.applications.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <RefreshButton />
           <button
             type="button"
             onClick={() => {
