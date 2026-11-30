@@ -252,7 +252,9 @@ export function matchMessageToApplication(
   // Agency recruiters rarely name the client: use the contact you linked to an application.
   const s = sender.trim().toLowerCase();
   if (s) {
-    const person = contacts.find((c) => !c.deletedAt && c.fullName && (s.includes(c.fullName.toLowerCase()) || c.fullName.toLowerCase().includes(s.split(/[\s(]/)[0] ?? '')));
+    const person =
+      contacts.find((c) => !c.deletedAt && c.email && s.includes(c.email.toLowerCase())) ??
+      contacts.find((c) => !c.deletedAt && c.fullName && (s.includes(c.fullName.toLowerCase()) || c.fullName.toLowerCase().includes(s.split(/[\s(<]/)[0] ?? '')));
     const linked = live.filter((a) => (person?.linkedApplicationIds ?? []).includes(a.id));
     if (linked.length) {
       const active = linked.filter((a) => !['Rejected', 'Withdrawn', 'Accepted'].includes(a.status));
@@ -278,7 +280,8 @@ export function extractUpdateFromText(text: string, apps: Application[], zh = fa
   const subject = /^subject:\s*(.+)$/im.exec(clean)?.[1]?.trim() ?? clean.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? '';
   const sender =
     wa?.sender ??
-    /^from:\s*(.+)$/im.exec(clean)?.[1]?.replace(/<[^>]+>/, '').trim() ??
+    // Keep "Name <email>" whole: the email links the sender to a saved contact.
+    /^from:\s*(.+)$/im.exec(clean)?.[1]?.trim() ??
     /^\[[^\]]+\]\s*([^:]+):/m.exec(clean)?.[1]?.trim() ??
     '';
   const { match, candidates } = matchMessageToApplication(clean, sender, apps, contacts);

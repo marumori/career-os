@@ -103,7 +103,11 @@ interface WorkspaceContextValue {
   /** Signs in to Google again (opens Google's popup) and syncs right away. Call from a click. */
   reconnectAndSync: () => Promise<void>;
   /** For a shared computer: sends unsynced changes if possible, signs out of Google and removes all Career OS data from this browser. */
-  signOutAndClear: () => Promise<void>;
+  /**
+   * Signs out and removes this browser's copy. Returns 'unsynced' (and clears nothing) when
+   * there are changes that could not reach the Google Sheet, unless `discardUnsynced` is set.
+   */
+  signOutAndClear: (discardUnsynced?: boolean) => Promise<'done' | 'unsynced'>;
   /** The Google account this browser's data belongs to (masked), if any. */
   workspaceOwner: string | null;
   clearSyncNotice: () => void;
@@ -766,12 +770,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setErrorMessage(err instanceof Error ? err.message : 'Google sign-in failed');
       }
     },
-    signOutAndClear: async () => {
+    signOutAndClear: async (discardUnsynced = false) => {
       setErrorMessage(null);
+      // Last chance to send unsynced changes to the owner's own sheet. If that is not
+      // possible (e.g. sign-in expired), never delete them without the user saying so.
+      if (readSyncHealth().pending && !discardUnsynced) {
+        setIsSyncing(true);
+        const sent = await backgroundSync('change').catch(() => false);
+        setIsSyncing(false);
+        if (!sent || readSyncHealth().pending) return 'unsynced';
+      }
       setIsSyncing(true);
       try {
-        // Last chance to send unsynced changes to the owner's own sheet.
-        if (readSyncHealth().pending) await backgroundSync('change');
         await disconnectGoogleAccount();
       } catch {
         /* signing out still goes ahead */
@@ -780,6 +790,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setIsSyncing(false);
         window.location.replace('/');
       }
+      return 'done';
     },
     workspaceOwner: (() => {
       const o = readWorkspaceOwner();
