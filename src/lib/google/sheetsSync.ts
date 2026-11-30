@@ -528,14 +528,35 @@ function toIso(v: string, fallback: string): string {
   return Number.isNaN(d.getTime()) ? fallback : d.toISOString();
 }
 
-/** Best-effort company match, shared with the Updates page. */
+const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** True when `name` appears in `text` as whole words ("HSBC" is in "HSBC has", not in "HSBCnet"). */
+export function containsWords(text: string, name: string): boolean {
+  const n = norm(name);
+  if (!n) return false;
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(n)}($|[^\\p{L}\\p{N}])`, 'u').test(norm(text));
+}
+
+/**
+ * Company match, shared with the Updates page. Returns nothing when it is not
+ * sure (two different applications fit equally well), so a status is never
+ * written to the wrong application.
+ */
 export function matchApplication(company: string, role: string, apps: Application[]): Application | undefined {
   const c = norm(company);
   if (!c) return undefined;
-  const candidates = apps.filter((a) => !a.deletedAt && (norm(a.company).includes(c) || c.includes(norm(a.company))));
+  const live = apps.filter((a) => !a.deletedAt && a.company);
+  let candidates = live.filter((a) => norm(a.company) === c);
+  if (candidates.length === 0) candidates = live.filter((a) => containsWords(company, a.company) || containsWords(a.company, company));
+  if (candidates.length > 1) {
+    // Prefer the most specific company name ("HSBC Life" over "HSBC" when the text says "HSBC Life").
+    const longest = Math.max(...candidates.map((a) => (containsWords(company, a.company) ? a.company.length : 0)));
+    if (longest > 0) candidates = candidates.filter((a) => containsWords(company, a.company) && a.company.length === longest);
+  }
   if (candidates.length <= 1) return candidates[0];
   const r = norm(role);
-  return candidates.find((a) => r && (norm(a.jobTitle).includes(r) || r.includes(norm(a.jobTitle)))) ?? candidates[0];
+  const byRole = r ? candidates.filter((a) => norm(a.jobTitle).includes(r) || r.includes(norm(a.jobTitle))) : [];
+  return byRole.length === 1 ? byRole[0] : undefined;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { localWorkspace } from '../src/lib/storage/localWorkspace';
 import { syncWithSheet } from '../src/lib/google/sync';
+import { saveAutoApplyUpdates } from '../src/lib/updates/updates';
 import { dataRows, installFakeSheets } from './fakeSheets';
 
 const base = { status: 'Applied', appliedDate: '2026-11-01', applicationChannel: 'Direct', applicationMethod: 'Other', evidenceSource: 'Manual Input' };
@@ -17,7 +18,20 @@ describe('Google Sheet sync', () => {
     sheet.tabs['Updates'].push(aiRow('Interview invitation', 'AIA', 'Interviewing'));
     const r = await syncWithSheet('S1');
     expect(r.newUpdates).toBe(1);
-    expect(localWorkspace.loadAll('init').applications.find((a) => a.company === 'AIA')!.status).toBe('Interviewing');
+    // Auto-apply is off by default: the update waits for the user.
+    const data = localWorkspace.loadAll('init');
+    expect(data.applications.find((a) => a.company === 'AIA')!.status).toBe('Applied');
+    expect(data.evidenceInbox[0]).toMatchObject({ status: 'Matched', suggestedStatus: 'Interviewing' });
+  });
+
+  it('applies a clear match automatically only when the user turned that on', async () => {
+    const sheet = installFakeSheets();
+    saveAutoApplyUpdates(true);
+    localWorkspace.createApplication({ ...base, company: 'AIA', jobTitle: 'FP&A' });
+    await syncWithSheet('S1');
+    sheet.tabs['Updates'].push(aiRow('Interview invitation', 'AIA', 'Interviewing'));
+    await syncWithSheet('S1');
+    expect(localWorkspace.loadAll('init').applications[0].status).toBe('Interviewing');
   });
 
   it('keeps a row the AI patrol appends while Career OS is syncing', async () => {

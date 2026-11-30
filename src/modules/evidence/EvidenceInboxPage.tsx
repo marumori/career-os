@@ -24,6 +24,7 @@ export const EvidenceInboxPage: React.FC = () => {
   const {
     activeEvidenceInbox,
     activeApplications,
+    activeContacts,
     createEvidenceInboxItem,
     updateEvidenceInboxItem,
     deleteEvidenceInboxItem,
@@ -59,7 +60,7 @@ export const EvidenceInboxPage: React.FC = () => {
   const readMessage = async () => {
     if (!text.trim()) return;
     setReadError(null);
-    const rules = extractUpdateFromText(text, activeApplications, isZh);
+    const rules = extractUpdateFromText(text, activeApplications, isZh, activeContacts);
     if (!aiReady) {
       setDraft(rules);
       return;
@@ -229,7 +230,10 @@ export const EvidenceInboxPage: React.FC = () => {
                 className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               >
                 <option value="">{L('— Which application? —', '— 對應哪個申請？—')}</option>
-                {activeApplications.map((a) => (
+                {[
+                  ...activeApplications.filter((a) => draft.candidateIds?.includes(a.id)),
+                  ...activeApplications.filter((a) => !draft.candidateIds?.includes(a.id))
+                ].map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.company} · {a.jobTitle.length > 28 ? a.jobTitle.slice(0, 28) + '…' : a.jobTitle} ({label(a.status, isZh)})
                   </option>
@@ -365,8 +369,8 @@ export const EvidenceInboxPage: React.FC = () => {
           />
           <span>
             {L(
-              'When an update clearly matches one application, change its status automatically (you can undo it below).',
-              '當動態明確對應某個申請時，自動更新其狀態（可在下方復原）。'
+              'Off by default. When on, an update from your sheet that matches exactly one application changes its status by itself (you can undo it below).',
+              '預設關閉。開啟後，Sheet 內只對應一個申請的動態會自動更新其狀態（可在下方復原）。'
             )}
           </span>
         </label>
