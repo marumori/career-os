@@ -9,6 +9,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Scale,
   Sparkles,
   Trash2, ClipboardList } from 'lucide-react';
 import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
@@ -18,6 +19,7 @@ import { evaluateJobAtsFit } from '../../lib/ats/atsEngine';
 import { EmptyState } from '../../components/StateViews';
 import { REVIEW_JOB_KEY } from '../cvreview/JobDescriptionInput';
 import { LinkedInPanel } from './LinkedInPanel';
+import { EvaluationBadge, JobEvaluationPanel } from './JobEvaluationPanel';
 import { confirmSheet, toast } from '../../components/Feedback';
 import { resolveDuplicate } from '../../components/duplicateFlow';
 import { findApplicationDuplicate, findOpportunityDuplicate, OPPORTUNITY_MERGE_KEYS } from '../../lib/duplicates/duplicates';
@@ -63,7 +65,8 @@ export const OpportunitiesPage: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [showAdd, setShowAdd] = useState(activeOpportunities.length === 0);
   const [tab, setTab] = useState<'all' | 'Interested' | 'Evaluating' | 'Applied' | 'Archived'>('all');
-  const [sortBy, setSortBy] = useState<'new' | 'fit'>('new');
+  const [sortBy, setSortBy] = useState<'new' | 'fit' | 'eval'>('new');
+  const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const addRef = useRef<HTMLDivElement | null>(null);
   const hasCv = data.cvVersions.some((c) => !c.deletedAt);
@@ -116,7 +119,8 @@ export const OpportunitiesPage: React.FC = () => {
       list = list.filter(
         (o) => o.company.toLowerCase().includes(q) || o.jobTitle.toLowerCase().includes(q) || o.id.toLowerCase().includes(q)
       );
-    if (sortBy === 'fit') list = [...list].sort((a, b) => (b.atsFitScore ?? -1) - (a.atsFitScore ?? -1));
+    if (sortBy === 'eval') list = [...list].sort((a, b) => (b.evaluation?.score ?? -1) - (a.evaluation?.score ?? -1));
+    else if (sortBy === 'fit') list = [...list].sort((a, b) => (b.atsFitScore ?? -1) - (a.atsFitScore ?? -1));
     else list = [...list].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
     return list;
   }, [activeOpportunities, query, tab, sortBy]);
@@ -351,12 +355,13 @@ export const OpportunitiesPage: React.FC = () => {
         {hasCv && (
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'new' | 'fit')}
+            onChange={(e) => setSortBy(e.target.value as 'new' | 'fit' | 'eval')}
             aria-label={isZh ? '排序' : 'Sort'}
             className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700"
           >
             <option value="new">{isZh ? '最新' : 'Newest'}</option>
             <option value="fit">{isZh ? 'CV 配對度' : 'Best match'}</option>
+            <option value="eval">{isZh ? '評估分數' : 'Evaluation score'}</option>
           </select>
         )}
       </div>
@@ -519,6 +524,7 @@ export const OpportunitiesPage: React.FC = () => {
                       ) : !hasCv ? (
                         <span className="text-[11px] text-slate-400">{isZh ? '上傳 CV 後顯示配對度' : 'Upload a CV to see the match'}</span>
                       ) : null}
+                      {opp.evaluation && <EvaluationBadge evaluation={opp.evaluation} isZh={isZh} />}
                     </div>
                     <h3 className="text-base font-semibold text-slate-900">{opp.jobTitle}</h3>
                     <div className="text-sm text-slate-600">
@@ -599,6 +605,15 @@ export const OpportunitiesPage: React.FC = () => {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    onClick={() => setEvaluatingId(evaluatingId === opp.id ? null : opp.id)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
+                    title={isZh ? '評估是否值得申請' : 'Should I apply?'}
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    <span>{isZh ? '評估' : 'Evaluate'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       try {
                         sessionStorage.setItem(REVIEW_JOB_KEY, opp.id);
@@ -639,6 +654,7 @@ export const OpportunitiesPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+              {evaluatingId === opp.id && <JobEvaluationPanel opp={opp} onClose={() => setEvaluatingId(null)} />}
             </div>
           ))}
         </div>

@@ -30,6 +30,7 @@ Main features afterwards:
 - **CV Review** — senior HRBP + hiring manager review of any CV version: 20 matching titles, ATS keywords, 10-second red flags, step-by-step amendments, tools & skills gap, CV/LinkedIn consistency, and a rewritten one-page CV that can be saved as a new version.
 - **AI & Patrol** — generates a daily job-search patrol prompt from the user's own settings (targets, salary gate, exclusions, ATS keywords, Sheet ID) for their own scheduled AI task.
 - **Jobs → LinkedIn** — prefilled LinkedIn search, a picture-guided setup for the "import results" bookmark, and a "paste a job" form for phones or other job sites. Jobs are scored against the CV.
+- **Should I apply? (Evaluate)** — on any saved job, your own AI scores it 1-5 across CV match, fit with your direction, pay, culture and red flags, checks whether the posting looks real, and lists the gaps with how to cover them. Apply is suggested from 4.0, Consider from 3.0, otherwise Skip; a hard stop forces Skip. The method is adapted from the open-source [career-ops](https://github.com/career-ops-hq/career-ops) project (MIT).
 - **CV Review target job** — a saved job, pasted text, a link (the user's AI chat opens it) or a PDF/Word file.
 - **Job Updates (求職動態)** — recruiter replies, interview invites and rejections. The AI patrol writes them into the sheet's `Updates` tab and Career OS picks them up automatically; users can also paste a message (read by rules or their own AI) or add one by hand. Matched updates can change the application status automatically, with undo.
 
