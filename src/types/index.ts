@@ -25,6 +25,7 @@ export type EntityPrefix =
   | 'EVD'
   | 'CV'
   | 'EVI'
+  | 'QST'
   | 'AUD'
   | 'INTG';
 
@@ -137,6 +138,29 @@ export interface ActionItem {
   completedAt?: string | null;
   /** Set on to-dos Career OS made by itself, e.g. "follow-up:APP-…", so it never makes them twice. */
   autoRule?: string;
+  deletedAt?: string | null;
+}
+
+export type QuestionType = 'Experience' | 'Situational' | 'Behavioural' | 'HR' | 'Motivation' | 'Technical';
+export type AnswerAssessment = 'Good' | 'OK' | 'Needs work' | 'Not recorded';
+
+/** One question an interviewer asked, kept so the next interview goes better. */
+export interface InterviewQuestion {
+  id: string;
+  interviewId?: string;
+  applicationId?: string;
+  company: string;
+  /** yyyy-mm-dd */
+  interviewDate: string;
+  question: string;
+  type: QuestionType;
+  howIAnswered: string;
+  assessment: AnswerAssessment;
+  betterAnswer: string;
+  /** Where it came from, e.g. "Interview notes INT-… 2026-12-01". */
+  source: string;
+  createdAt: string;
+  updatedAt: string;
   deletedAt?: string | null;
 }
 
@@ -464,6 +488,8 @@ export interface WorkspaceData {
   careerEvidence: CareerEvidence[];
   evidenceInbox: EvidenceInboxItem[];
   cvVersions: CvVersion[];
+  /** Interview question bank. */
+  questions?: InterviewQuestion[];
   careerProfile: CareerProfile;
   patrolLogs: PatrolLogEntry[];
   auditLogs: AuditEvent[];

@@ -5,6 +5,7 @@ import {
   AtsKeyword,
   CareerEvidence,
   CareerProfile,
+  InterviewQuestion,
   ContactRecord,
   CvVersion,
   EvidenceInboxItem,
@@ -134,6 +135,9 @@ interface WorkspaceContextValue {
   linkContactFromSender: (sender: string, applicationId: string) => { name: string; created: boolean } | null;
   updateInterview: (id: string, patch: Partial<InterviewRecord>) => void;
   deleteInterview: (id: string) => void;
+  createQuestion: (input: Omit<InterviewQuestion, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
+  updateQuestion: (id: string, patch: Partial<InterviewQuestion>) => void;
+  deleteQuestion: (id: string) => void;
   createContact: (input: Omit<ContactRecord, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
   updateContact: (id: string, patch: Partial<ContactRecord>) => void;
   deleteContact: (id: string) => void;
@@ -954,6 +958,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }, true),
     deleteInterview: (id) => safeRun(() => localWorkspace.deleteInterview(id), true),
+    createQuestion: (input) => safeRun(() => localWorkspace.createQuestion(input), true),
+    updateQuestion: (id, patch) => safeRun(() => localWorkspace.updateQuestion(id, patch), true),
+    deleteQuestion: (id) => safeRun(() => localWorkspace.deleteQuestion(id), true),
     createContact: (input) => safeRun(() => localWorkspace.createContact(input), true),
     updateContact: (id, patch) => safeRun(() => localWorkspace.updateContact(id, patch), true),
     deleteContact: (id) => safeRun(() => localWorkspace.deleteContact(id), true),

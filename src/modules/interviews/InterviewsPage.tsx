@@ -7,6 +7,8 @@ import { InterviewRecord } from '../../types';
 import { downloadText } from '../../components/CopyButton';
 import { icsFileName, interviewToIcs } from '../../lib/calendar/ics';
 import { openApplication } from '../applications/ApplicationDetail';
+import { InterviewNotesPanel } from './InterviewNotesPanel';
+import { QuestionBankSection } from './QuestionBankSection';
 
 const IV_TYPE_ZH: Record<string, string> = {
   'HR Screening': 'HR 初步面試',
@@ -148,7 +150,8 @@ export const InterviewsPage: React.FC = () => {
           </div>
         ) : (
           activeInterviews.map((item) => (
-            <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div key={item.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="hidden font-mono text-xs text-slate-400 sm:inline">{item.id}</span>
@@ -204,9 +207,13 @@ export const InterviewsPage: React.FC = () => {
                 </button>
               </div>
             </div>
+            {(item.status !== 'Scheduled' || item.postNotes || item.scheduledAt.slice(0, 10) <= new Date().toISOString().slice(0, 10)) && <InterviewNotesPanel iv={item} />}
+            </div>
           ))
         )}
       </div>
+
+      <QuestionBankSection />
     </div>
   );
 };

@@ -177,6 +177,12 @@ export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords
     : '遇登入頁或存取權限不足即停止該來源，記入 Not Checked 及原因，繼續其他來源。';
   const loginShort = ask ? '遇登入或頁面無法載入即請使用者登入，不繞過驗證。' : '遇登入或頁面無法載入即停止該來源並記錄，不繞過驗證。';
   const followUpSection = settings ? buildFollowUpSection(settings) : '';
+  const questionSection = `【面試題庫】
+- ${SHEET_TABS.interviews} 分頁的 Notes / Feedback 有新內容，而題目未在 ${SHEET_TABS.questions} 時，把對方問的每條問題追加到 ${SHEET_TABS.questions}（${SHEET_HEADERS.questions.join(' | ')}）。
+- Added At 用 yyyy-mm-dd；ID 留空（Career OS 會自動編號）；Type 只用 Experience／Situational／Behavioural／HR／Motivation／Technical；Assessment 只用 Good／OK／Needs work／Not recorded；Source 寫「Interview notes <Interviews 的 ID> (<面試日期>)」。
+- 只根據筆記內容，不虛構題目或答法；同一 Source 加同一 Question 已存在就跳過。寫入後讀回確認。
+
+`;
   const rubric = rubricFor(profile, true);
   const scoringSection = `【To Apply 評分（1–5）】
 - 每個新加入 ${SHEET_TABS.toApply} 的職位，及 Score 仍空白、Decision 仍空白的職位，都要在 Score 填 1–5 整數，在 Score Reason 寫一句理由（職能、職級、缺口、未知項）。不改 Decision。
@@ -234,7 +240,7 @@ Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭�
 - 只有有變動才寫；日期一律 yyyy-mm-dd 純文字。來源及判斷標籤使用 [已驗證：郵件/訊息/Portal]、[公開推論]、[待確認假設]。
 - 不得在無相應 Sheets/browser 寫入工具、權限或環境時宣稱更新成功；可先整理候選及建議更新，並在報告標明未寫入。
 
-${scoringSection}${followUpSection}【巡檢紀錄】
+${scoringSection}${followUpSection}${questionSection}【巡檢紀錄】
 最後一步，在 ${SHEET_TABS.patrol} 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。全部資料來源均實際檢查方可「完整」；任一來源未檢查即「不完整」；Sheet 讀取或寫入失敗即「失敗」。只 append 不修改舊列；若無法 append，在報告明示。
 
 【報告】
