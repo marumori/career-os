@@ -229,7 +229,7 @@ export const InsightsPage: React.FC = () => {
 
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-semibold text-slate-800">{L('Pay vs your gate', '薪酬對目標')}</h2>
-          <p className="text-[11px] text-slate-400">{describeSalaryGate(data.careerProfile.patrolGates, isZh)}</p>
+          <p className="text-[11px] text-slate-400">{describeSalaryGate(data.careerProfile.patrolGates, isZh, data.settings.currency)}</p>
           {pay['not-set'].length === n && n > 0 ? (
             <p className="mt-2 text-xs text-slate-500">{L('Set a salary gate on your career page to see this.', '在「個人職涯與 CV」設定薪酬門檻後即可查看。')}</p>
           ) : (

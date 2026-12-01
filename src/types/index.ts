@@ -294,7 +294,10 @@ export interface AtsKeyword {
 }
 
 export interface PatrolGates {
+  /** Minimum pay in the user's own currency (the field name is historical). */
   minSalaryHkd: string;
+  /** Whether the pay figures above and in the tiers are per month (default) or per year. */
+  salaryPeriod?: 'monthly' | 'annual';
   minAnnualLeaveDays: string;
   excludedTitles: string;
   excludedCompanies: string;
@@ -309,7 +312,7 @@ export interface PatrolGates {
 }
 
 export interface SalaryTier {
-  /** Minimum monthly salary, as typed (e.g. "62000"). */
+  /** Minimum pay, as typed (e.g. "62000"), in the gate's period (monthly unless salaryPeriod is annual). */
   minMonthly: string;
   /** Minimum annual leave days for this combination; blank = any. */
   minLeaveDays: string;

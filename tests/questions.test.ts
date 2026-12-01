@@ -6,7 +6,7 @@ import { buildPatrolPrompt, DEFAULT_PATROL_SOURCES } from '../src/lib/prompts/pa
 import { DEFAULT_CAREER_PROFILE } from '../src/lib/storage/localWorkspace';
 import { dataRows, installFakeSheets } from './fakeSheets';
 
-const iv = { id: 'INT-1', company: 'KPMG', jobTitle: 'Manager', roundName: 'HM', scheduledAt: '2026-12-01T10:00', postNotes: 'Asked about TPRM. I answered with vendor tiering.' };
+const iv = { id: 'INT-1', company: 'Contoso', jobTitle: 'Manager', roundName: 'HM', scheduledAt: '2026-12-01T10:00', postNotes: 'Asked about the last project. I answered with the rollout plan.' };
 
 describe('question bank', () => {
   it('accepts English or Chinese labels', () => {
@@ -19,33 +19,33 @@ describe('question bank', () => {
   });
 
   it('reads the AI answer and drops empty questions', () => {
-    const out = parseQuestionExtract('Here you go\n```json\n{"questions":[{"question":"Walk me through TPRM","type":"技術","assessment":"OK","howIAnswered":"Vendor tiering"},{"question":""}]}\n```');
-    expect(out).toEqual([{ question: 'Walk me through TPRM', type: 'Technical', howIAnswered: 'Vendor tiering', assessment: 'OK', betterAnswer: '' }]);
+    const out = parseQuestionExtract('Here you go\n```json\n{"questions":[{"question":"Walk me through your last project","type":"技術","assessment":"OK","howIAnswered":"Rollout plan"},{"question":""}]}\n```');
+    expect(out).toEqual([{ question: 'Walk me through your last project', type: 'Technical', howIAnswered: 'Rollout plan', assessment: 'OK', betterAnswer: '' }]);
     expect(parseQuestionExtract('no json here')).toBeNull();
   });
 
   it('treats the same question from the same interview as a duplicate', () => {
-    const existing = [{ id: 'QST-1', interviewId: 'INT-1', company: 'KPMG', interviewDate: '2026-12-01', question: 'Walk me through TPRM?', type: 'Technical' as const, howIAnswered: '', assessment: 'OK' as const, betterAnswer: '', source: '', createdAt: '', updatedAt: '' }];
-    expect(isDuplicateQuestion({ question: 'walk me through  TPRM', interviewId: 'INT-1', source: '', company: 'KPMG' }, existing)).toBe(true);
-    expect(isDuplicateQuestion({ question: 'walk me through TPRM', interviewId: 'INT-2', source: '', company: 'KPMG' }, existing)).toBe(false);
+    const existing = [{ id: 'QST-1', interviewId: 'INT-1', company: 'Contoso', interviewDate: '2026-12-01', question: 'Walk me through your last project?', type: 'Technical' as const, howIAnswered: '', assessment: 'OK' as const, betterAnswer: '', source: '', createdAt: '', updatedAt: '' }];
+    expect(isDuplicateQuestion({ question: 'walk me through  your last project', interviewId: 'INT-1', source: '', company: 'Contoso' }, existing)).toBe(true);
+    expect(isDuplicateQuestion({ question: 'walk me through your last project', interviewId: 'INT-2', source: '', company: 'Contoso' }, existing)).toBe(false);
   });
 
   it('puts the notes in the prompt as data', () => {
-    expect(buildQuestionExtractPrompt(iv, true)).toContain('vendor tiering');
+    expect(buildQuestionExtractPrompt(iv, true)).toContain('the rollout plan');
     expect(buildQuestionExtractPrompt(iv, true)).toContain('Never invent questions');
   });
 
   it('syncs with the Question Bank tab both ways', async () => {
     const sheet = installFakeSheets();
-    localWorkspace.createQuestion({ company: 'KPMG', interviewDate: '2026-12-01', question: 'Why KPMG?', type: 'Motivation', howIAnswered: '', assessment: 'Not recorded', betterAnswer: '', source: 'Added by hand' });
+    localWorkspace.createQuestion({ company: 'Contoso', interviewDate: '2026-12-01', question: 'Why Contoso?', type: 'Motivation', howIAnswered: '', assessment: 'Not recorded', betterAnswer: '', source: 'Added by hand' });
     await syncWithSheet('S1');
     expect(dataRows(sheet, 'Question Bank')).toHaveLength(1);
     // The AI patrol appends a row with a blank ID, using Chinese labels.
-    sheet.tabs['Question Bank'].push(['2026-12-02', '', 'MUFG', '2026-11-30', 'Describe a resilience test', '情景', 'Talked about BCP drill', '一般', 'Add the RTO numbers', 'Interview notes INT-9 (2026-11-30)']);
+    sheet.tabs['Question Bank'].push(['2026-12-02', '', 'Fabrikam', '2026-11-30', 'Describe a difficult deadline', '情景', 'Talked about a past incident', '一般', 'Add the numbers', 'Interview notes INT-9 (2026-11-30)']);
     await syncWithSheet('S1');
     const qs = localWorkspace.loadAll('init').questions!.filter((q) => !q.deletedAt);
     expect(qs).toHaveLength(2);
-    expect(qs.find((q) => q.company === 'MUFG')).toMatchObject({ type: 'Situational', assessment: 'OK', betterAnswer: 'Add the RTO numbers' });
+    expect(qs.find((q) => q.company === 'Fabrikam')).toMatchObject({ type: 'Situational', assessment: 'OK', betterAnswer: 'Add the numbers' });
     // Syncing again does not import it twice.
     await syncWithSheet('S1');
     expect(localWorkspace.loadAll('init').questions!.filter((q) => !q.deletedAt)).toHaveLength(2);

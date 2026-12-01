@@ -25,7 +25,7 @@ describe('patrol prompt sources', () => {
       ...profile,
       patrolSearch: {
         ...DEFAULT_PATROL_SEARCH,
-        keywordGroups: '"technology risk"\n"cyber risk" OR "information security risk"',
+        keywordGroups: '"product manager"\n"product owner" OR "programme manager"',
         resultsPerGroup: 50,
         agencySites: 'Agency A, Agency B',
         companySites: 'Bank C\nInsurer D',
@@ -33,7 +33,7 @@ describe('patrol prompt sources', () => {
         webSearchSupplement: false
       }
     });
-    expect(prompt).toContain('2. "cyber risk" OR "information security risk"');
+    expect(prompt).toContain('2. "product owner" OR "programme manager"');
     expect(prompt).toContain('每組最少看 50 個結果');
     expect(prompt).toContain('顧問公司網站：Agency A、Agency B');
     expect(prompt).toContain('公司官網：Bank C、Insurer D');

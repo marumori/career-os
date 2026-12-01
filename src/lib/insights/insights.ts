@@ -1,5 +1,5 @@
 import { Application, SalaryGateResult, WorkspaceData } from '../../types';
-import { checkSalaryGate, parsePay } from '../gates/salaryGate';
+import { checkSalaryGate, payForGate } from '../gates/salaryGate';
 
 /**
  * Job-search numbers with one rule: every stage is a subset of the stage
@@ -234,7 +234,7 @@ export function payVsGate(data: WorkspaceData, facts: AppFacts[]): Record<Salary
   const jobs = new Map(data.opportunities.map((o) => [o.id, o]));
   for (const f of facts) {
     const job = jobs.get(f.app.linkedOpportunityId ?? '');
-    const res = checkSalaryGate(data.careerProfile.patrolGates, parsePay(job?.salaryRange, job?.jobDescription ?? ''));
+    const res = checkSalaryGate(data.careerProfile.patrolGates, payForGate(data.careerProfile.patrolGates, job?.salaryRange, job?.jobDescription ?? ''));
     out[res].push(f.app.id);
   }
   return out;

@@ -218,7 +218,7 @@ ${loginShort}
 - 搜尋${location}、最近 ${days} 日發布${g.permanentOnly ? '、永久' : ''}職位。
 - 方向：${or(profile.targetRoles, '<目標職位 / target roles>')}${profile.headline ? `；個人定位：${profile.headline}` : ''}。
 - 候選人 ATS keywords：${atsKeywords.length ? atsKeywords.join('、') : '<先在 Career OS 上傳 CV 以產生 / upload a CV in Career OS first>'}。
-- Salary gate：${describeSalaryGate(g, true)}${allTiersNote}。薪酬或年假未公開，標示未知，不自行推算或當已符合門檻；可列作待判斷而非合格推薦。
+- Salary gate：${describeSalaryGate(g, true, settings?.currency ?? '')}${allTiersNote}。薪酬或年假未公開，標示未知，不自行推算或當已符合門檻；可列作待判斷而非合格推薦。
 - 排除職稱：${or(g.excludedTitles, '—')}。排除公司：${or(g.excludedCompanies, '—')}。排除條件：${or(g.excludedConditions, '—')}。逐職位判斷，不要一概排除整類公司。已在 Tracker 或 To Apply 的同/近同職位去重。
 - ATS Fit：基於 CV/profile 與 JD 的實際詞彙逐項比對（職責、工具/控制框架、監管、跨部門、年資/職級、地區/語言、薪酬/年假）。計算 0–100 fit score，明確區分已具備、可轉移、缺口；不為迎合 ATS 捏造技能/經歷。高匹配（≥75/100）優先列入 To Apply。每個候選列出 JD 原文 ATS keywords、CV 已有對應詞、需補強/缺失詞、Fit rationale、監管/同業基準標籤及來源連結。
 

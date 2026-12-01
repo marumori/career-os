@@ -7,13 +7,13 @@ const tracker = {
   name: 'Tracker',
   rows: [
     ['ID', 'Company', 'Job Title', 'Status', 'Stage/Detail', 'Next Step', 'Next Step Date', 'Applied Date', 'Last Update', 'Days Since Update', 'Channel', 'Agency', 'Contact', 'Location/Model', 'Posting', 'Salary Min', 'Salary Max', 'Salary Note', '目標檢查', 'Fit', 'Reason', 'Fit Reason', 'Job Link', 'Key Notes'],
-    ['A01', 'Lalamove', 'Tech Risk Manager', 'Interview', '2nd round', '', '', '2026-11-03', '2026-11-25', '6', 'Agency', 'Michael Page', 'Coco', 'Hong Kong', 'Open', '60000', '70000', '', '', 'High', '', '', 'https://example.com/1', 'good fit'],
-    ['A02', 'MUFG', 'TPRM AVP', 'Rejected', '', '', '', '3/11/2026', '', '', 'LinkedIn', '', '', '', 'Closed', '', '', '', '', '', 'Role closed', '', '', ''],
+    ['A01', 'Northwind', 'Product Manager', 'Interview', '2nd round', '', '', '2026-11-03', '2026-11-25', '6', 'Agency', 'Michael Page', 'Alex Recruiter', 'Hong Kong', 'Open', '60000', '70000', '', '', 'High', '', '', 'https://example.com/1', 'good fit'],
+    ['A02', 'Fabrikam', 'Analyst', 'Rejected', '', '', '', '3/11/2026', '', '', 'LinkedIn', '', '', '', 'Closed', '', '', '', '', '', 'Role closed', '', '', ''],
     ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
   ]
 };
-const toApply = { name: 'To Apply', rows: [['Priority', 'Company', 'Job Title', 'Fit', 'Link', 'Score', 'Score Reason'], ['1', 'HKJC', 'IT Risk Lead', '82', 'https://linkedin.com/jobs/view/9', '4', 'Core match, pay unknown']] };
-const questions = { name: 'Question Bank', rows: [['Added At', 'ID', 'Company', 'Interview Date', 'Question', 'Type', 'How I Answered', 'Assessment', 'Better Answer', 'Source'], ['2026-11-26', 'Q1', 'Lalamove', '2026-11-25', 'Why Lalamove?', '動機', 'Growth', '一般', 'Tie to risk scale-up', 'Interview Feedback']] };
+const toApply = { name: 'To Apply', rows: [['Priority', 'Company', 'Job Title', 'Fit', 'Link', 'Score', 'Score Reason'], ['1', 'Acme', 'Data Lead', '82', 'https://linkedin.com/jobs/view/9', '4', 'Core match, pay unknown']] };
+const questions = { name: 'Question Bank', rows: [['Added At', 'ID', 'Company', 'Interview Date', 'Question', 'Type', 'How I Answered', 'Assessment', 'Better Answer', 'Source'], ['2026-11-26', 'Q1', 'Northwind', '2026-11-25', 'Why Northwind?', '動機', 'Growth', '一般', 'Tie to growth plans', 'Interview Feedback']] };
 
 describe('importing an existing tracker', () => {
   it('guesses what each tab holds and which column is which', () => {
@@ -41,26 +41,26 @@ describe('importing an existing tracker', () => {
   });
 
   it('plans and imports, leaving out what is already there, and links interviews and questions', () => {
-    localWorkspace.createApplication({ company: 'MUFG', jobTitle: 'TPRM AVP', status: 'Applied', appliedDate: '2026-11-03', applicationChannel: 'Direct', applicationMethod: 'Other', evidenceSource: 'Manual Input' });
+    localWorkspace.createApplication({ company: 'Fabrikam', jobTitle: 'Analyst', status: 'Applied', appliedDate: '2026-11-03', applicationChannel: 'Direct', applicationMethod: 'Other', evidenceSource: 'Manual Input' });
     const data = localWorkspace.loadAll();
-    const tabs = [tracker, toApply, questions, { name: 'Interview Feedback', rows: [['Company', 'Interview Date', 'Raw Notes'], ['Lalamove', '2026-11-25', 'Asked why Lalamove']] }].map((tab) => {
+    const tabs = [tracker, toApply, questions, { name: 'Interview Feedback', rows: [['Company', 'Interview Date', 'Raw Notes'], ['Northwind', '2026-11-25', 'Asked why Northwind']] }].map((tab) => {
       const target = guessTarget(tab);
       return { tab, target, mapping: target === 'skip' ? {} : guessMapping(tab.rows[0], target as Exclude<typeof target, 'skip'>) };
     });
     const plan = planImport(tabs, data, '2026-12-01');
-    expect(plan.applications.map((a) => a.company)).toEqual(['Lalamove']);
+    expect(plan.applications.map((a) => a.company)).toEqual(['Northwind']);
     expect(plan.duplicates).toBe(1);
     expect(plan.applications[0]).toMatchObject({ status: 'Interviewing', appliedDate: '2026-11-03', agency: 'Michael Page', lastActivityAt: '2026-11-25T12:00:00.000Z' });
-    expect(plan.jobs[0]).toMatchObject({ company: 'HKJC', atsFitScore: 82, score: 4, jobSource: 'LinkedIn' });
-    expect(plan.interviews[0]).toMatchObject({ company: 'Lalamove', status: 'Completed', postNotes: 'Asked why Lalamove' });
+    expect(plan.jobs[0]).toMatchObject({ company: 'Acme', atsFitScore: 82, score: 4, jobSource: 'LinkedIn' });
+    expect(plan.interviews[0]).toMatchObject({ company: 'Northwind', status: 'Completed', postNotes: 'Asked why Northwind' });
 
     const res = applyImport(plan, localWorkspace);
     expect(res).toEqual({ applications: 1, jobs: 1, interviews: 1, questions: 1 });
     const after = localWorkspace.loadAll();
-    const app = after.applications.find((a) => a.company === 'Lalamove')!;
-    const iv = after.interviews.find((i) => i.company === 'Lalamove')!;
+    const app = after.applications.find((a) => a.company === 'Northwind')!;
+    const iv = after.interviews.find((i) => i.company === 'Northwind')!;
     expect(iv.linkedApplicationId).toBe(app.id);
-    expect(after.questions!.find((q) => q.company === 'Lalamove')).toMatchObject({ type: 'Motivation', assessment: 'OK', interviewId: iv.id });
+    expect(after.questions!.find((q) => q.company === 'Northwind')).toMatchObject({ type: 'Motivation', assessment: 'OK', interviewId: iv.id });
     // Importing again adds nothing new.
     const again = planImport(tabs, after, '2026-12-01');
     expect(again.applications.length + again.jobs.length + again.interviews.length + again.questions.length).toBe(0);
@@ -72,5 +72,16 @@ describe('importing an existing tracker', () => {
       ['A, Ltd', 'line 1\nline 2'],
       ['B', 'say "hi"']
     ]);
+  });
+});
+
+describe('date order', () => {
+  it('reads month-first files when a date proves it, and day-first otherwise', async () => {
+    const { detectDayOrder } = await import('../src/lib/import/trackerImport');
+    expect(detectDayOrder(['3/11/2026', '11/25/2026'])).toBe('mdy');
+    expect(toDay('3/11/2026', 'mdy')).toBe('2026-03-11');
+    expect(detectDayOrder(['3/11/2026', '25/11/2026'])).toBe('dmy');
+    expect(detectDayOrder(['3/11/2026'])).toBe('dmy');
+    expect(toDay('13/25/2026', 'dmy')).toBe('');
   });
 });

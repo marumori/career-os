@@ -157,7 +157,7 @@ export const AiPage: React.FC = () => {
         <div className="grid gap-3 md:grid-cols-2">
           {field('emailAccounts', 'Job-search email accounts', '求職電郵帳戶', 'e.g. Gmail me@gmail.com / Yahoo …')}
           {field('chatSources', 'Chat apps to check (optional)', '要檢查的訊息 App（選填）', 'e.g. WhatsApp Web')}
-          {field('recruiterNames', 'Known recruiters (optional)', '已知 recruiter（選填）', 'e.g. Coco, Steven')}
+          {field('recruiterNames', 'Known recruiters (optional)', '已知 recruiter（選填）', 'e.g. Alex (Agency A), Sam')}
           {field('companiesToWatch', 'Companies to watch in email (optional)', '郵件內要留意的公司（選填）', 'e.g. Company A, Company B')}
           <div className="md:col-span-2">
             {field('portals', 'Job portals to check', '要檢查的求職平台', 'LinkedIn Jobs Tracker; Michael Page applied jobs; …')}

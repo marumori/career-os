@@ -127,7 +127,7 @@ describe('automation', () => {
   });
 
   it('a new status replaces the old follow-up with one on its own timing', () => {
-    const app = localWorkspace.createApplication({ ...base, company: 'MTR', jobTitle: 'Risk Lead', appliedDate: today() });
+    const app = localWorkspace.createApplication({ ...base, company: 'Initech', jobTitle: 'Risk Lead', appliedDate: today() });
     afterApplicationCreated(app, localWorkspace.loadAll());
     const viewed = localWorkspace.updateApplication(app.id, { status: 'Viewed' });
     afterApplicationStatusChanged(viewed, 'Applied', localWorkspace.loadAll());
@@ -137,7 +137,7 @@ describe('automation', () => {
   });
 
   it('"do not chase" closes open follow-ups and keeps the application off the quiet list', () => {
-    const app = localWorkspace.createApplication({ ...base, company: 'CLP', jobTitle: 'IT Risk', appliedDate: '2026-01-05' });
+    const app = localWorkspace.createApplication({ ...base, company: 'Globex', jobTitle: 'Analyst', appliedDate: '2026-01-05' });
     afterApplicationCreated(app, localWorkspace.loadAll());
     const quietBefore = localWorkspace.updateApplication(app.id, { followUpMode: 'none' }, false);
     afterFollowUpModeChanged(quietBefore, localWorkspace.loadAll());
@@ -147,10 +147,10 @@ describe('automation', () => {
   });
 
   it('moves overdue automatic follow-ups forward with a still-waiting note, once', () => {
-    const app = localWorkspace.createApplication({ ...base, company: 'HKJC', jobTitle: 'TPRM', appliedDate: today() });
+    const app = localWorkspace.createApplication({ ...base, company: 'Acme', jobTitle: 'Analyst', appliedDate: today() });
     const auto = afterApplicationCreated(app, localWorkspace.loadAll())!;
     localWorkspace.updateAction(auto.id, { dueDate: '2026-11-20' });
-    const mine = localWorkspace.createAction({ title: 'Call Coco', actionType: 'Follow Up', priority: 'Low', status: 'Pending', dueDate: '2026-11-20' });
+    const mine = localWorkspace.createAction({ title: 'Call the recruiter', actionType: 'Follow Up', priority: 'Low', status: 'Pending', dueDate: '2026-11-20' });
     const moved = rollOverdueFollowUps(localWorkspace.loadAll(), '2026-12-05');
     expect(moved.map((a) => a.id)).toEqual([auto.id]);
     expect(moved[0].dueDate).toBe('2026-12-07'); // Saturday → Monday

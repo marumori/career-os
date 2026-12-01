@@ -62,3 +62,17 @@ describe('salary gate with several accepted combinations', () => {
     expect(unknown.tier).not.toBe('excluded');
   });
 });
+
+describe('pay in other markets', () => {
+  it('reads other currencies and treats bare figures as annual when the gate is annual', async () => {
+    const { payForGate } = await import('../src/lib/gates/salaryGate');
+    const annual = { ...DEFAULT_PATROL_GATES, minSalaryHkd: '60000', salaryPeriod: 'annual' as const };
+    expect(payForGate(annual, '£55,000 - £65,000')).toMatchObject({ monthlyMin: Math.round(55000 / 12), monthlyMax: Math.round(65000 / 12) });
+    expect(checkSalaryGate(annual, payForGate(annual, '£65,000'))).toBe('pass');
+    expect(checkSalaryGate(annual, payForGate(annual, '£45,000 - £50,000'))).toBe('below');
+    expect(payForGate(annual, '£5,000 per month')).toMatchObject({ monthlyMin: 5000 });
+    expect(parsePay('S$8,000 - S$9,500')).toMatchObject({ monthlyMin: 8000, monthlyMax: 9500 });
+    expect(parsePay('', 'Base salary EUR 70k per annum')).toMatchObject({ monthlyMin: Math.round(70000 / 12) });
+    expect(describeSalaryGate(annual, true, 'GBP')).toBe('年薪 ≥ GBP 60K');
+  });
+});

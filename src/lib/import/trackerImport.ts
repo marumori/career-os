@@ -33,10 +33,10 @@ export const FIELDS: Record<Exclude<ImportTarget, 'skip'>, FieldDef[]> = {
     F('lastUpdate', 'Last update', '最後更新', ['last update', 'last updated', 'updated', '最後更新']),
     F('channel', 'Channel', '渠道', ['channel', 'source', '渠道', '來源']),
     F('agency', 'Agency', '顧問公司', ['agency', 'recruiter firm', '顧問', '獵頭']),
-    F('location', 'Location', '地點', ['location', 'location/model', 'city', '地點']),
+    F('location', 'Location', '地點', ['location', 'city', 'country', 'region', '地點']),
     F('salary', 'Salary', '薪酬', ['salary', 'salary min', 'pay', 'package', '薪酬', '月薪']),
     F('link', 'Job link', '職位連結', ['job link', 'link', 'url', 'posting link', '連結']),
-    F('notes', 'Notes', '備註', ['notes', 'key notes', 'stage/detail', 'detail', 'comment', '備註']),
+    F('notes', 'Notes', '備註', ['notes', 'comments', 'remarks', 'detail', 'comment', '備註']),
     F('closeReason', 'Close reason', '結束原因', ['close reason', 'reason', 'rejection reason', '原因'])
   ],
   jobs: [
@@ -53,9 +53,9 @@ export const FIELDS: Record<Exclude<ImportTarget, 'skip'>, FieldDef[]> = {
   interviews: [
     F('company', 'Company', '公司', ['company', '公司'], true),
     F('jobTitle', 'Job title', '職位', ['job title', 'title', 'role', '職位']),
-    F('date', 'Date', '日期', ['interview date', 'date', 'saved at', '日期']),
+    F('date', 'Date', '日期', ['interview date', 'date', '日期']),
     F('round', 'Round', '輪次', ['round', 'stage', '輪']),
-    F('notes', 'Notes / feedback', '筆記 / 回饋', ['raw notes', 'notes', 'feedback', 'notes / feedback', '筆記'])
+    F('notes', 'Notes / feedback', '筆記 / 回饋', ['interview notes', 'notes', 'feedback', 'notes / feedback', '筆記'])
   ],
   questions: [
     F('question', 'Question', '題目', ['question', '題目', '問題'], true),
@@ -107,13 +107,38 @@ export function guessTarget(tab: ImportTab): ImportTarget {
 
 const ISO = /^\d{4}-\d{2}-\d{2}/;
 
-/** yyyy-mm-dd from "2026-11-03", "3/11/2026" (day first) or "Nov 3, 2026"; '' when unreadable. */
-export function toDay(v: string | undefined): string {
+export type DayOrder = 'dmy' | 'mdy';
+const SLASH_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/;
+
+/**
+ * Works out whether "3/11/2026" means 3 November or March 11 from the dates in the file itself:
+ * a first part above 12 settles day-first, a second part above 12 settles month-first.
+ * With no telling date it stays day-first, the more common order outside the US.
+ */
+export function detectDayOrder(values: string[], fallback: DayOrder = 'dmy'): DayOrder {
+  let dmy = 0;
+  let mdy = 0;
+  for (const v of values) {
+    const m = SLASH_DATE.exec((v ?? '').trim());
+    if (!m) continue;
+    if (Number(m[1]) > 12) dmy++;
+    else if (Number(m[2]) > 12) mdy++;
+  }
+  if (dmy === mdy) return fallback;
+  return dmy > mdy ? 'dmy' : 'mdy';
+}
+
+/** yyyy-mm-dd from "2026-11-03", "3/11/2026" (in the given order) or "Nov 3, 2026"; '' when unreadable. */
+export function toDay(v: string | undefined, order: DayOrder = 'dmy'): string {
   const t = (v ?? '').trim();
   if (!t) return '';
   if (ISO.test(t)) return t.slice(0, 10);
-  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
-  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  const m = SLASH_DATE.exec(t);
+  if (m) {
+    const [day, month] = order === 'dmy' ? [m[1], m[2]] : [m[2], m[1]];
+    if (Number(month) > 12 || Number(day) > 31) return '';
+    return `${m[3]}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  }
   const d = new Date(t);
   return Number.isNaN(d.getTime()) ? '' : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
@@ -165,6 +190,8 @@ export function planImport(
   const seenJobs: Opportunity[] = [...data.opportunities];
   const seenQs: InterviewQuestion[] = [...(data.questions ?? [])];
   const fake = { id: '', createdAt: '', updatedAt: '', deletedAt: null };
+  const order = detectDayOrder(tabs.filter((t) => t.target !== 'skip').flatMap((t) => t.tab.rows.slice(1).flat().map((c) => String(c ?? ''))));
+  const asDay = (v: string) => toDay(v, order);
 
   for (const { tab, target, mapping } of tabs) {
     if (target === 'skip') continue;
@@ -184,7 +211,7 @@ export function planImport(
           company: get('company'),
           jobTitle: get('jobTitle'),
           status: mapStatus(get('status'), statuses),
-          appliedDate: toDay(get('appliedDate')) || today,
+          appliedDate: asDay(get('appliedDate')) || today,
           applicationChannel: get('channel') || 'Direct',
           applicationMethod: 'Other',
           evidenceSource: 'Imported',
@@ -193,7 +220,7 @@ export function planImport(
           notes: [get('notes'), get('location') && `Location: ${get('location')}`, get('salary') && `Salary: ${get('salary')}`, get('link')]
             .filter(Boolean)
             .join('\n') || undefined,
-          lastActivityAt: toDay(get('lastUpdate')) ? `${toDay(get('lastUpdate'))}T12:00:00.000Z` : undefined
+          lastActivityAt: asDay(get('lastUpdate')) ? `${asDay(get('lastUpdate'))}T12:00:00.000Z` : undefined
         };
         if (findApplicationDuplicate(rec, seenApps)) {
           plan.duplicates++;
@@ -225,7 +252,7 @@ export function planImport(
         plan.jobs.push(rec);
         seenJobs.push({ ...rec, ...fake } as Opportunity);
       } else if (target === 'interviews') {
-        const day = toDay(get('date')) || today;
+        const day = asDay(get('date')) || today;
         const round = get('round') || 'Interview';
         const dup = [...data.interviews, ...plan.interviews].some(
           (i) => !('deletedAt' in i && i.deletedAt) && i.company.trim().toLowerCase() === get('company').toLowerCase() && i.scheduledAt.slice(0, 10) === day && i.roundName === round
@@ -248,7 +275,7 @@ export function planImport(
       } else if (target === 'questions') {
         const rec = {
           company: get('company'),
-          interviewDate: toDay(get('date')),
+          interviewDate: asDay(get('date')),
           question: get('question'),
           type: normaliseType(get('type')),
           howIAnswered: get('answer'),

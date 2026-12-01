@@ -155,6 +155,15 @@ export const SettingsPage: React.FC = () => {
               <option value="USD">USD</option>
               <option value="GBP">GBP</option>
               <option value="JPY">JPY</option>
+              <option value="SGD">SGD</option>
+              <option value="EUR">EUR</option>
+              <option value="AUD">AUD</option>
+              <option value="CAD">CAD</option>
+              <option value="CNY">CNY</option>
+              <option value="TWD">TWD</option>
+              <option value="MYR">MYR</option>
+              <option value="INR">INR</option>
+              {!['HKD', 'USD', 'GBP', 'JPY', 'SGD', 'EUR', 'AUD', 'CAD', 'CNY', 'TWD', 'MYR', 'INR'].includes(form.currency) && <option value={form.currency}>{form.currency}</option>}
             </select>
           </div>
           <div>
