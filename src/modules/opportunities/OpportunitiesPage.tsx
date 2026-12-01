@@ -95,6 +95,7 @@ export const OpportunitiesPage: React.FC = () => {
     jobSource: data.settings.jobSources[0] ?? 'LinkedIn',
     location: 'Hong Kong',
     salaryRange: '',
+    variablePay: '',
     requisitionId: '',
     canonicalUrl: '',
     status: 'Evaluating' as Opportunity['status'],
@@ -151,6 +152,7 @@ export const OpportunitiesPage: React.FC = () => {
       jobSource: data.settings.jobSources[0] ?? 'LinkedIn',
       location: 'Hong Kong',
       salaryRange: '',
+      variablePay: '',
       requisitionId: '',
       canonicalUrl: '',
       status: 'Evaluating',
@@ -172,6 +174,7 @@ export const OpportunitiesPage: React.FC = () => {
       jobSource: opp.jobSource,
       location: opp.location,
       salaryRange: opp.salaryRange ?? '',
+      variablePay: opp.variablePay ?? '',
       requisitionId: opp.requisitionId ?? '',
       canonicalUrl: opp.canonicalUrl ?? '',
       status: opp.status,
@@ -450,6 +453,17 @@ export const OpportunitiesPage: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
+                {isZh ? '花紅／佣金／約滿酬金' : 'Bonus / commission / gratuity'}
+              </label>
+              <input
+                value={form.variablePay}
+                onChange={(e) => setForm({ ...form, variablePay: e.target.value })}
+                placeholder={isZh ? '例如：13 個月薪 + 表現花紅' : 'e.g. 10% annual bonus'}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
                 {t.opportunities.reqId}
               </label>
               <input
@@ -558,6 +572,12 @@ export const OpportunitiesPage: React.FC = () => {
                     <>
                       <span>·</span>
                       <span>{data.settings.currency} {opp.salaryRange}</span>
+                    </>
+                  )}
+                  {opp.variablePay && (
+                    <>
+                      <span>·</span>
+                      <span>+ {opp.variablePay}</span>
                     </>
                   )}
                   {opp.canonicalUrl && (

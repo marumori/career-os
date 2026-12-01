@@ -232,7 +232,7 @@ ${sourceList}
 
 【Google Sheet 寫入】
 Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭，按表頭名稱寫入，不假設欄位/列號；不要改動 Dashboard 及隱藏的 _CareerOS 分頁；Tracker 的 Days Since Update 是公式欄，留空不寫）：
-- ${SHEET_TABS.toApply}（${SHEET_HEADERS.toApply.join(' | ')}）：新推薦職位在末列追加。ID 留空（Career OS 會自動編號）；Priority 用 High（Fit ≥75）/Medium（55–74）/Low；Fit 填 0–100 數字；Gap / Note 寫缺口 keywords、薪酬/年假是否未知及來源標籤；Decision 留空；Score 及 Score Reason 按【To Apply 評分】填寫。已存在同公司+同職位的列不要重複加入。
+- ${SHEET_TABS.toApply}（${SHEET_HEADERS.toApply.join(' | ')}）：新推薦職位在末列追加。ID 留空（Career OS 會自動編號）；Priority 用 High（Fit ≥75）/Medium（55–74）/Low；Fit 填 0–100 數字；Gap / Note 寫缺口 keywords、薪酬/年假是否未知及來源標籤；Decision 留空；Score 及 Score Reason 按【To Apply 評分】填寫；Bonus / Commission 只寫 JD 明確提及的 bonus、gratuity、commission、13 個月薪等，沒有提及就留空。已存在同公司+同職位的列不要重複加入。
 - ${SHEET_TABS.updates}（${SHEET_HEADERS.updates.join(' | ')}）：每個新發現的求職動態（郵件、訊息、平台狀態）追加一列。ID 留空；Received 用 yyyy-mm-dd；Source 用 ${UPDATE_SOURCES.join(' / ')}；Company、Role 照原文；Suggested Status 只可用：${statuses}；Matched ID 填 Tracker 內對應申請的 ID（不確定就留空）；Review 填 New；Excerpt 只寫與求職相關的 1–3 句摘要，不貼個人資料。同一封郵件不要重複加入。
 - ${SHEET_TABS.tracker}（${SHEET_HEADERS.tracker.join(' | ')}）：只在有明確證據時更新現有列的 Status、Next Step、Next Step Date、Last Update（yyyy-mm-dd）及 Notes（註明來源）；新申請（例如郵件確認已申請但 Tracker 沒有）可追加一列，ID 留空。3 日內有面試時把 Next Step 設為面試準備並填日期。經顧問公司的申請在 Agency 寫顧問公司名；申請結束（Rejected／Withdrawn）時在 Close Reason 寫原因（例如 公司拒絕、職位關閉、退信、自己撤回）。
 - ${SHEET_TABS.interviews}（${SHEET_HEADERS.interviews.join(' | ')}）：新面試邀請追加一列，Application ID 填 Tracker ID，Date 用 yyyy-mm-dd HH:mm。

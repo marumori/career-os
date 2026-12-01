@@ -57,9 +57,9 @@ export const SHEET_HEADERS = {
   tracker: [
     'ID', 'Company', 'Job Title', 'Status', 'Next Step', 'Next Step Date', 'Applied Date',
     'Last Update', 'Days Since Update', 'Channel', 'Contact', 'Location', 'Salary (HK$/月)',
-    'Fit', 'Job Link', 'Notes', 'Agency', 'Close Reason'
+    'Fit', 'Job Link', 'Notes', 'Agency', 'Close Reason', 'Bonus / Commission'
   ],
-  toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added', 'Score', 'Score Reason'],
+  toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added', 'Score', 'Score Reason', 'Bonus / Commission'],
   updates: ['ID', 'Received', 'Source', 'From', 'Subject', 'Company', 'Role', 'Suggested Status', 'Matched ID', 'Review', 'Excerpt'],
   interviews: ['ID', 'Application ID', 'Company', 'Job Title', 'Round', 'Type', 'Date', 'Status', 'Notes / Feedback'],
   questions: ['Added At', 'ID', 'Company', 'Interview Date', 'Question', 'Type', 'How I Answered', 'Assessment', 'Better Answer', 'Source'],
@@ -339,7 +339,7 @@ function trackerRow(a: Application, d: WorkspaceData): Row {
     a.id, a.company, a.jobTitle, a.status, s(next?.title), day(next?.dueDate), day(a.appliedDate),
     day(a.lastActivityAt), '', a.applicationChannel, contactFor(a.id, d.contacts ?? []), s(opp?.location),
     s(opp?.salaryRange), opp?.atsFitScore !== undefined ? String(opp.atsFitScore) : '', s(opp?.canonicalUrl), s(a.notes),
-    s(a.agency), s(a.closeReason)
+    s(a.agency), s(a.closeReason), s(opp?.variablePay)
   ];
 }
 
@@ -353,7 +353,7 @@ function toApplyRow(o: Opportunity): Row {
     o.id, priorityFromFit(o.atsFitScore), o.jobTitle, o.company, o.location,
     o.atsFitScore !== undefined ? String(o.atsFitScore) : '', s(o.salaryRange), s(o.canonicalUrl),
     s(o.notes) || (gaps ? `Gaps: ${gaps}` : ''), o.status === 'Interested' ? 'Shortlist' : '', day(o.createdAt),
-    o.score !== undefined ? String(o.score) : '', s(o.scoreReason)
+    o.score !== undefined ? String(o.score) : '', s(o.scoreReason), s(o.variablePay)
   ];
 }
 
@@ -730,15 +730,16 @@ export async function readSheetChanges(
         apps.set(app.id, app);
         touched.app.add(app.id);
       }
-      // Location / salary / link live on the linked job.
+      // Location / pay / link live on the linked job.
       const oppId = app.linkedOpportunityId;
       const opp = oppId ? opps.get(oppId) : undefined;
-      if (opp && (changed(row, prevRow, 11) || changed(row, prevRow, 12) || changed(row, prevRow, 14))) {
+      if (opp && (changed(row, prevRow, 11) || changed(row, prevRow, 12) || changed(row, prevRow, 14) || changed(row, prevRow, 18))) {
         opps.set(opp.id, {
           ...opp,
           location: r['Location'] || opp.location,
           salaryRange: r['Salary (HK$/月)'] || undefined,
           canonicalUrl: r['Job Link'] || undefined,
+          variablePay: r['Bonus / Commission'] || undefined,
           updatedAt: now
         });
         touched.opp.add(opp.id);
@@ -799,6 +800,7 @@ export async function readSheetChanges(
         atsFitScore: fitNumber(r['Fit']),
         score: scoreNumber(r['Score']),
         scoreReason: r['Score Reason'] || undefined,
+        variablePay: r['Bonus / Commission'] || undefined,
         createdAt: now,
         updatedAt: now,
         deletedAt: null
@@ -816,6 +818,7 @@ export async function readSheetChanges(
       if (changed(row, prevRow, 8)) patch.notes = r['Gap / Note'] || undefined;
       if (changed(row, prevRow, 11)) patch.score = scoreNumber(r['Score']);
       if (changed(row, prevRow, 12)) patch.scoreReason = r['Score Reason'] || undefined;
+      if (changed(row, prevRow, 13)) patch.variablePay = r['Bonus / Commission'] || undefined;
       if (Object.keys(patch).length) {
         opp = { ...opp, ...patch, updatedAt: now };
         opps.set(opp.id, opp);

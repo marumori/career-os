@@ -35,6 +35,7 @@ export const FIELDS: Record<Exclude<ImportTarget, 'skip'>, FieldDef[]> = {
     F('agency', 'Agency', '顧問公司', ['agency', 'recruiter firm', '顧問', '獵頭']),
     F('location', 'Location', '地點', ['location', 'city', 'country', 'region', '地點']),
     F('salary', 'Salary', '薪酬', ['salary', 'salary min', 'pay', 'package', '薪酬', '月薪']),
+    F('variablePay', 'Bonus / commission', '花紅／佣金', ['bonus / commission', 'bonus', 'commission', 'gratuity', 'incentive', 'variable pay', '花紅', '佣金', '約滿酬金']),
     F('link', 'Job link', '職位連結', ['job link', 'link', 'url', 'posting link', '連結']),
     F('notes', 'Notes', '備註', ['notes', 'comments', 'remarks', 'detail', 'comment', '備註']),
     F('closeReason', 'Close reason', '結束原因', ['close reason', 'reason', 'rejection reason', '原因'])
@@ -44,6 +45,7 @@ export const FIELDS: Record<Exclude<ImportTarget, 'skip'>, FieldDef[]> = {
     F('jobTitle', 'Job title', '職位', ['job title', 'title', 'role', 'position', '職位'], true),
     F('location', 'Location', '地點', ['location', '地點']),
     F('salary', 'Salary', '薪酬', ['salary', 'pay', '薪酬']),
+    F('variablePay', 'Bonus / commission', '花紅／佣金', ['bonus / commission', 'bonus', 'commission', 'gratuity', 'incentive', 'variable pay', '花紅', '佣金', '約滿酬金']),
     F('link', 'Job link', '職位連結', ['job link', 'link', 'url', '連結']),
     F('fit', 'Fit (0-100)', 'Fit（0–100）', ['fit', 'ats', 'match', '配對']),
     F('score', 'Score (1-5)', '評分（1–5）', ['score', '評分']),
@@ -217,7 +219,7 @@ export function planImport(
           evidenceSource: 'Imported',
           agency: get('agency') || undefined,
           closeReason: get('closeReason') || undefined,
-          notes: [get('notes'), get('location') && `Location: ${get('location')}`, get('salary') && `Salary: ${get('salary')}`, get('link')]
+          notes: [get('notes'), get('location') && `Location: ${get('location')}`, get('salary') && `Salary: ${get('salary')}`, get('variablePay') && `Bonus / commission: ${get('variablePay')}`, get('link')]
             .filter(Boolean)
             .join('\n') || undefined,
           lastActivityAt: asDay(get('lastUpdate')) ? `${asDay(get('lastUpdate'))}T12:00:00.000Z` : undefined
@@ -239,6 +241,7 @@ export function planImport(
           canonicalUrl: /^https?:\/\//.test(get('link')) ? get('link') : undefined,
           location: get('location') || data.careerProfile.preferredLocation || '',
           salaryRange: get('salary') || undefined,
+          variablePay: get('variablePay') || undefined,
           status: 'Evaluating' as const,
           notes: get('notes') || undefined,
           atsFitScore: get('fit') && Number.isFinite(fit) ? Math.max(0, Math.min(100, Math.round(fit))) : undefined,
