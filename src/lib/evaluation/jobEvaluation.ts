@@ -1,4 +1,5 @@
 import { describeSalaryGate } from '../gates/salaryGate';
+import { describeRubric, rubricFor } from '../scoring/rubric';
 import { CareerProfile, CvVersion, JobEvaluation, JobEvaluationDecision, JobEvaluationDimension, JobEvaluationGap, Opportunity } from '../../types';
 
 /**
@@ -74,6 +75,7 @@ export function buildJobEvaluationPrompt({ job, cv, profile, language }: JobEval
   const gates = profile.patrolGates;
   const outLang = language === 'zh-HK' ? '以繁體中文（香港）撰寫說明；JSON 的鍵名保持英文。' : 'Write the explanation in English.';
   const jd = job.jobDescription?.trim();
+  const rubric = rubricFor(profile, language === 'zh-HK');
 
   return `## Task / 任務
 Evaluate whether this candidate should apply to this job. ${outLang}
@@ -104,6 +106,9 @@ ${jd || (job.canonicalUrl ? `(Not pasted. If you can open ${job.canonicalUrl}, r
 5. **Posting legitimacy**: high / caution / suspicious, from freshness, specificity, realistic requirements, salary transparency. Note innocent explanations.
 6. **Global score** 1.0-5.0, one decimal. Apply ≥ 4.0, Consider 3.0-3.9, Skip < 3.0.
 7. **Gaps**: for every missing/partial critical or high requirement, one interview risk and one concrete mitigation (CV phrasing, story to tell, quick proof).
+8. **List score** on the candidate's own 1-5 scale below (a whole number, separate from the global score), with one sentence on function, level, gaps and unknowns:
+   ${describeRubric(rubric)}${rubric.unknownPayMax !== null ? `
+   While pay or leave is unknown the list score is at most ${rubric.unknownPayMax}.` : ''}
 
 ### Output
 Write a short readable report with headings: Verdict, Requirements vs CV (table), Dimensions, Gaps & mitigation, Posting legitimacy.
@@ -126,7 +131,9 @@ Then end with this JSON block exactly once, fenced as \`\`\`json:
   "gaps": [
     { "requirement": "...", "importance": "critical", "source": "stated", "match": "partial", "risk": "...", "mitigation": "..." }
   ],
-  "strengths": ["..."]
+  "strengths": ["..."],
+  "listScore": 4,
+  "listScoreReason": "..."
 }
 \`\`\`
 
@@ -232,6 +239,8 @@ export function parseJobEvaluation(
     legitimacyNote: str(raw.legitimacyNote, 400),
     gaps,
     strengths: (Array.isArray(raw.strengths) ? raw.strengths : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 6),
+    listScore: num(raw.listScore) === null ? undefined : Math.max(1, Math.min(5, Math.round(num(raw.listScore) as number))),
+    listScoreReason: str(raw.listScoreReason, 300) || undefined,
     report: output.trim().slice(0, 20000),
     provider: meta.provider,
     model: meta.model,

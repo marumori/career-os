@@ -2,6 +2,7 @@ import { CareerProfile, PatrolSearchConfig, WorkspaceSettings } from '../../type
 import { SHEET_HEADERS, SHEET_TABS, UPDATE_SOURCES } from '../google/sheetsSync';
 import { describeSalaryGate } from '../gates/salaryGate';
 import { DEFAULT_PATROL_SEARCH } from '../storage/localWorkspace';
+import { describeRubric, rubricFor } from '../scoring/rubric';
 
 /**
  * Daily job-search patrol prompt template, for the user's own AI agent
@@ -176,6 +177,13 @@ export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords
     : '遇登入頁或存取權限不足即停止該來源，記入 Not Checked 及原因，繼續其他來源。';
   const loginShort = ask ? '遇登入或頁面無法載入即請使用者登入，不繞過驗證。' : '遇登入或頁面無法載入即停止該來源並記錄，不繞過驗證。';
   const followUpSection = settings ? buildFollowUpSection(settings) : '';
+  const rubric = rubricFor(profile, true);
+  const scoringSection = `【To Apply 評分（1–5）】
+- 每個新加入 ${SHEET_TABS.toApply} 的職位，及 Score 仍空白、Decision 仍空白的職位，都要在 Score 填 1–5 整數，在 Score Reason 寫一句理由（職能、職級、缺口、未知項）。不改 Decision。
+- 準則：${describeRubric(rubric)}。
+${rubric.unknownPayMax !== null ? `- 薪酬或年假未知時最高 ${rubric.unknownPayMax} 分。\n` : ''}- 可參考 ATS Fit 分數，但以上述準則為準。低於 ${rubric.recommendFrom} 分在報告標明「不建議申請」。
+
+`;
   const sheet = spreadsheetId ?? '<連接 Google 後自動填入 / filled in after you connect Google>';
   const browserLine =
     assistant === 'chatgpt'
@@ -218,7 +226,7 @@ ${sourceList}
 
 【Google Sheet 寫入】
 Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭，按表頭名稱寫入，不假設欄位/列號；不要改動 Dashboard 及隱藏的 _CareerOS 分頁；Tracker 的 Days Since Update 是公式欄，留空不寫）：
-- ${SHEET_TABS.toApply}（${SHEET_HEADERS.toApply.join(' | ')}）：新推薦職位在末列追加。ID 留空（Career OS 會自動編號）；Priority 用 High（Fit ≥75）/Medium（55–74）/Low；Fit 填 0–100 數字；Gap / Note 寫缺口 keywords、薪酬/年假是否未知及來源標籤；Decision 留空。已存在同公司+同職位的列不要重複加入。
+- ${SHEET_TABS.toApply}（${SHEET_HEADERS.toApply.join(' | ')}）：新推薦職位在末列追加。ID 留空（Career OS 會自動編號）；Priority 用 High（Fit ≥75）/Medium（55–74）/Low；Fit 填 0–100 數字；Gap / Note 寫缺口 keywords、薪酬/年假是否未知及來源標籤；Decision 留空；Score 及 Score Reason 按【To Apply 評分】填寫。已存在同公司+同職位的列不要重複加入。
 - ${SHEET_TABS.updates}（${SHEET_HEADERS.updates.join(' | ')}）：每個新發現的求職動態（郵件、訊息、平台狀態）追加一列。ID 留空；Received 用 yyyy-mm-dd；Source 用 ${UPDATE_SOURCES.join(' / ')}；Company、Role 照原文；Suggested Status 只可用：${statuses}；Matched ID 填 Tracker 內對應申請的 ID（不確定就留空）；Review 填 New；Excerpt 只寫與求職相關的 1–3 句摘要，不貼個人資料。同一封郵件不要重複加入。
 - ${SHEET_TABS.tracker}（${SHEET_HEADERS.tracker.join(' | ')}）：只在有明確證據時更新現有列的 Status、Next Step、Next Step Date、Last Update（yyyy-mm-dd）及 Notes（註明來源）；新申請（例如郵件確認已申請但 Tracker 沒有）可追加一列，ID 留空。3 日內有面試時把 Next Step 設為面試準備並填日期。
 - ${SHEET_TABS.interviews}（${SHEET_HEADERS.interviews.join(' | ')}）：新面試邀請追加一列，Application ID 填 Tracker ID，Date 用 yyyy-mm-dd HH:mm。
@@ -226,13 +234,13 @@ Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭�
 - 只有有變動才寫；日期一律 yyyy-mm-dd 純文字。來源及判斷標籤使用 [已驗證：郵件/訊息/Portal]、[公開推論]、[待確認假設]。
 - 不得在無相應 Sheets/browser 寫入工具、權限或環境時宣稱更新成功；可先整理候選及建議更新，並在報告標明未寫入。
 
-${followUpSection}【巡檢紀錄】
+${scoringSection}${followUpSection}【巡檢紀錄】
 最後一步，在 ${SHEET_TABS.patrol} 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。全部資料來源均實際檢查方可「完整」；任一來源未檢查即「不完整」；Sheet 讀取或寫入失敗即「失敗」。只 append 不修改舊列；若無法 append，在報告明示。
 
 【報告】
 - High-level summary：新增職位數、優先推薦數、更新列數、巡檢完整度、阻礙。
 - 掃描覆蓋：各來源掃描數、去重後新職位數、按原因剔除數、加入 To Apply 數；Not Checked 來源及原因。
-- 推薦列表：Company | Job Title | Fit score | 薪酬/年假 | ATS keyword gaps | Regulatory/peer benchmarks | Link | Tracker action。
+- 推薦列表：Company | Job Title | Score（1–5）| Fit score | 薪酬/年假 | ATS keyword gaps | Regulatory/peer benchmarks | Link | Tracker action。
 - 狀態變更表：ID | Company | 舊→新 Status | Source | Next Step。
 - 若無變化，簡報「本次巡檢無狀態變化」及 Dashboard 的 Total／Active／Interviewing 數值；仍完成 Patrol Log。`;
 }

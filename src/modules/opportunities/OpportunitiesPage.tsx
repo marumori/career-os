@@ -12,6 +12,7 @@ import {
   Scale,
   Sparkles,
   Trash2, ClipboardList } from 'lucide-react';
+import { isRecommended, rubricFor } from '../../lib/scoring/rubric';
 import { AtsFitEvaluation, LinkedInJobListing, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
@@ -66,6 +67,7 @@ export const OpportunitiesPage: React.FC = () => {
   const [showAdd, setShowAdd] = useState(activeOpportunities.length === 0);
   const [tab, setTab] = useState<'all' | 'Interested' | 'Evaluating' | 'Applied' | 'Archived'>('all');
   const [sortBy, setSortBy] = useState<'new' | 'fit' | 'eval'>('new');
+  const rubric = useMemo(() => rubricFor(data.careerProfile, isZh), [data.careerProfile, isZh]);
   const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const addRef = useRef<HTMLDivElement | null>(null);
@@ -119,7 +121,8 @@ export const OpportunitiesPage: React.FC = () => {
       list = list.filter(
         (o) => o.company.toLowerCase().includes(q) || o.jobTitle.toLowerCase().includes(q) || o.id.toLowerCase().includes(q)
       );
-    if (sortBy === 'eval') list = [...list].sort((a, b) => (b.evaluation?.score ?? -1) - (a.evaluation?.score ?? -1));
+    if (sortBy === 'eval')
+      list = [...list].sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (b.evaluation?.score ?? -1) - (a.evaluation?.score ?? -1));
     else if (sortBy === 'fit') list = [...list].sort((a, b) => (b.atsFitScore ?? -1) - (a.atsFitScore ?? -1));
     else list = [...list].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
     return list;
@@ -361,7 +364,7 @@ export const OpportunitiesPage: React.FC = () => {
           >
             <option value="new">{isZh ? '最新' : 'Newest'}</option>
             <option value="fit">{isZh ? 'CV 配對度' : 'Best match'}</option>
-            <option value="eval">{isZh ? '評估分數' : 'Evaluation score'}</option>
+            <option value="eval">{isZh ? '評分（1–5）' : 'Score (1-5)'}</option>
           </select>
         )}
       </div>
@@ -524,6 +527,17 @@ export const OpportunitiesPage: React.FC = () => {
                       ) : !hasCv ? (
                         <span className="text-[11px] text-slate-400">{isZh ? '上傳 CV 後顯示配對度' : 'Upload a CV to see the match'}</span>
                       ) : null}
+                      {opp.score !== undefined && (
+                        <span
+                          title={opp.scoreReason || undefined}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            isRecommended(opp.score, rubric) ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {isZh ? '評分' : 'Score'} {opp.score}/5
+                          {!isRecommended(opp.score, rubric) && (isZh ? ' · 不建議申請' : ' · not recommended')}
+                        </span>
+                      )}
                       {opp.evaluation && <EvaluationBadge evaluation={opp.evaluation} isZh={isZh} />}
                     </div>
                     <h3 className="text-base font-semibold text-slate-900">{opp.jobTitle}</h3>

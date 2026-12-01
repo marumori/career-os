@@ -56,7 +56,7 @@ export const SHEET_HEADERS = {
     'Last Update', 'Days Since Update', 'Channel', 'Contact', 'Location', 'Salary (HK$/月)',
     'Fit', 'Job Link', 'Notes'
   ],
-  toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added'],
+  toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added', 'Score', 'Score Reason'],
   updates: ['ID', 'Received', 'Source', 'From', 'Subject', 'Company', 'Role', 'Suggested Status', 'Matched ID', 'Review', 'Excerpt'],
   interviews: ['ID', 'Application ID', 'Company', 'Job Title', 'Round', 'Type', 'Date', 'Status', 'Notes / Feedback'],
   history: ['Date', 'ID', 'Company', 'From', 'To', 'Source', 'Detail'],
@@ -339,7 +339,8 @@ function toApplyRow(o: Opportunity): Row {
   return [
     o.id, priorityFromFit(o.atsFitScore), o.jobTitle, o.company, o.location,
     o.atsFitScore !== undefined ? String(o.atsFitScore) : '', s(o.salaryRange), s(o.canonicalUrl),
-    s(o.notes) || (gaps ? `Gaps: ${gaps}` : ''), o.status === 'Interested' ? 'Shortlist' : '', day(o.createdAt)
+    s(o.notes) || (gaps ? `Gaps: ${gaps}` : ''), o.status === 'Interested' ? 'Shortlist' : '', day(o.createdAt),
+    o.score !== undefined ? String(o.score) : '', s(o.scoreReason)
   ];
 }
 
@@ -563,6 +564,12 @@ function rowsToRecords(values: Row[] | undefined): Record<string, string>[] {
 
 const changed = (row: Row, last: Row | undefined, idx: number) => !last || s(row[idx]) !== s(last[idx]);
 
+/** A whole 1-5 To Apply score, or undefined for blank / not a number. */
+function scoreNumber(v: string | undefined): number | undefined {
+  const n = parseFloat(String(v ?? '').replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(5, Math.round(n))) : undefined;
+}
+
 function fitNumber(v: string): number | undefined {
   const n = parseFloat(v.replace(/[^\d.]/g, ''));
   return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : undefined;
@@ -770,6 +777,8 @@ export async function readSheetChanges(
         status: 'Evaluating',
         notes: r['Gap / Note'] || undefined,
         atsFitScore: fitNumber(r['Fit']),
+        score: scoreNumber(r['Score']),
+        scoreReason: r['Score Reason'] || undefined,
         createdAt: now,
         updatedAt: now,
         deletedAt: null
@@ -785,6 +794,8 @@ export async function readSheetChanges(
       if (changed(row, prevRow, 6)) patch.salaryRange = r['Salary'] || undefined;
       if (changed(row, prevRow, 7)) patch.canonicalUrl = r['Job Link'] || undefined;
       if (changed(row, prevRow, 8)) patch.notes = r['Gap / Note'] || undefined;
+      if (changed(row, prevRow, 11)) patch.score = scoreNumber(r['Score']);
+      if (changed(row, prevRow, 12)) patch.scoreReason = r['Score Reason'] || undefined;
       if (Object.keys(patch).length) {
         opp = { ...opp, ...patch, updatedAt: now };
         opps.set(opp.id, opp);

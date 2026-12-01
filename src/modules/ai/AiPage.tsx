@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, CalendarClock, Search, ShieldCheck } from 'lucide-react';
+import { Bot, CalendarClock, Gauge, Search, ShieldCheck } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CopyButton } from '../../components/CopyButton';
 import { AiSettingsPanel } from './AiSettingsPanel';
@@ -14,7 +14,8 @@ import {
   splitList
 } from '../../lib/prompts/patrol';
 import { DEFAULT_PATROL_SEARCH } from '../../lib/storage/localWorkspace';
-import { PatrolSearchConfig } from '../../types';
+import { PatrolSearchConfig, ScoringRubric } from '../../types';
+import { DEFAULT_LEVELS_EN, DEFAULT_RUBRIC } from '../../lib/scoring/rubric';
 
 const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
   chatgpt: {
@@ -55,6 +56,16 @@ export const AiPage: React.FC = () => {
     setSearch(next);
     commitSearch(next);
   };
+  // The user's own 1-5 scale: blank levels keep the default wording.
+  const [rubric, setRubric] = useState<ScoringRubric>(() => ({
+    levels: [0, 1, 2, 3, 4].map((i) => data.careerProfile.scoringRubric?.levels?.[i] ?? ''),
+    unknownPayMax: data.careerProfile.scoringRubric ? data.careerProfile.scoringRubric.unknownPayMax : DEFAULT_RUBRIC.unknownPayMax,
+    recommendFrom: data.careerProfile.scoringRubric?.recommendFrom ?? DEFAULT_RUBRIC.recommendFrom
+  }));
+  const commitRubric = (next: ScoringRubric = rubric) => {
+    if (JSON.stringify(next) !== JSON.stringify(data.careerProfile.scoringRubric)) updateCareerProfile({ scoringRubric: next });
+  };
+  const defaultLevels = isZh ? DEFAULT_RUBRIC.levels : DEFAULT_LEVELS_EN;
   const suggestedSearches = effectiveSearches({ ...data.careerProfile, patrolSearch: { ...search, keywordGroups: '' } });
 
   const setField = <K extends keyof PatrolPersonalSources>(k: K, v: PatrolPersonalSources[K]) => {
@@ -67,7 +78,7 @@ export const AiPage: React.FC = () => {
   const prompt = useMemo(
     () =>
       buildPatrolPrompt({
-        profile: { ...data.careerProfile, patrolSearch: search },
+        profile: { ...data.careerProfile, patrolSearch: search, scoringRubric: rubric },
         sources,
         spreadsheetId: googleConnection.spreadsheetId,
         atsKeywords: activeAtsKeywords.filter((k) => k.selected).map((k) => k.term),
@@ -75,7 +86,7 @@ export const AiPage: React.FC = () => {
         statuses: data.settings.applicationStatuses,
         settings: data.settings
       }),
-    [data.careerProfile, search, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings]
+    [data.careerProfile, search, rubric, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings]
   );
   const tip = SCHEDULE_TIPS[assistant] ?? SCHEDULE_TIPS.other;
   const chatUrl = MANUAL_ASSISTANT_URLS[assistant as keyof typeof MANUAL_ASSISTANT_URLS];
@@ -233,6 +244,71 @@ export const AiPage: React.FC = () => {
               ? '巡檢會逐個來源記錄查看了多少個職位、多少個合資格；未能檢查的來源會列為 Not Checked。這裡的設定會隨你的 Google Sheet 一併同步。'
               : 'The patrol records how many jobs it looked at and how many qualified for each source; anything it could not check is listed as Not Checked. These settings sync with your Google Sheet.'}
           </p>
+        </div>
+        <div className="mt-5 rounded-lg border border-slate-200 p-4">
+          <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold text-slate-900">
+            <Gauge className="h-3.5 w-3.5 text-indigo-600" />
+            {isZh ? 'To Apply 評分準則（1–5）' : 'To Apply score (1-5)'}
+          </h3>
+          <p className="mb-3 text-[11px] text-slate-500">
+            {isZh
+              ? '你的 AI 巡檢及「應否申請？」評估都會按這個準則給每個職位打 1–5 分，並寫一句理由。留空則使用預設文字。'
+              : 'Your AI patrol and the "Should I apply?" evaluation give each job a 1-5 score on this scale, with one sentence why. Blank levels use the default wording.'}
+          </p>
+          <div className="space-y-2">
+            {[5, 4, 3, 2, 1].map((n) => (
+              <label key={n} className="flex items-start gap-2 text-xs text-slate-700">
+                <span className="mt-2 w-5 shrink-0 text-center font-semibold text-indigo-700">{n}</span>
+                <input
+                  type="text"
+                  value={rubric.levels[n - 1]}
+                  placeholder={defaultLevels[n - 1]}
+                  onChange={(e) => {
+                    const levels = [...rubric.levels];
+                    levels[n - 1] = e.target.value;
+                    setRubric({ ...rubric, levels });
+                  }}
+                  onBlur={() => commitRubric()}
+                  className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </label>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <label className="block text-xs font-medium text-slate-700">
+              {isZh ? '薪酬或年假未知時最高' : 'Highest score while pay or leave is unknown'}
+              <select
+                value={rubric.unknownPayMax === null ? '' : String(rubric.unknownPayMax)}
+                onChange={(e) => {
+                  const next = { ...rubric, unknownPayMax: e.target.value === '' ? null : Number(e.target.value) };
+                  setRubric(next);
+                  commitRubric(next);
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="">{isZh ? '不設上限' : 'No cap'}</option>
+                {[4, 3, 2].map((n) => (
+                  <option key={n} value={n}>{isZh ? `${n} 分` : n}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-slate-700">
+              {isZh ? '多少分或以上才建議申請' : 'Recommend applying from'}
+              <select
+                value={rubric.recommendFrom}
+                onChange={(e) => {
+                  const next = { ...rubric, recommendFrom: Number(e.target.value) };
+                  setRubric(next);
+                  commitRubric(next);
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                {[5, 4, 3].map((n) => (
+                  <option key={n} value={n}>{isZh ? `${n} 分` : n}</option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
         {!googleConnection.spreadsheetId && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

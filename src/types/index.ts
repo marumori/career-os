@@ -62,6 +62,9 @@ export interface JobEvaluation {
   legitimacyNote: string;
   gaps: JobEvaluationGap[];
   strengths: string[];
+  /** Whole-number score on the user's own To Apply scale, when the AI gave one. */
+  listScore?: number;
+  listScoreReason?: string;
   /** The AI's full answer (Markdown), capped. */
   report: string;
   provider: string;
@@ -88,6 +91,10 @@ export interface Opportunity {
   atsBenchmarks?: string[];
   /** Full job description text, when captured (bookmark, paste or file). */
   jobDescription?: string;
+  /** To Apply score on the user's own 1-5 scale (whole number), from the AI patrol, an evaluation or the user. */
+  score?: number;
+  /** One sentence on the score: function, level, gaps, unknowns. */
+  scoreReason?: string;
   /** Latest "should I apply?" evaluation (method adapted from career-ops). */
   evaluation?: JobEvaluation;
   createdAt: string;
@@ -281,6 +288,15 @@ export interface SalaryTier {
 }
 
 /** Where the user's AI patrol should look for new jobs. Synced with the profile. */
+export interface ScoringRubric {
+  /** What each score means, index 0 = score 1 … index 4 = score 5. */
+  levels: string[];
+  /** Highest score allowed while pay or leave is unknown; null = no cap. */
+  unknownPayMax: number | null;
+  /** Lowest score worth applying to; below it the report says "not recommended". */
+  recommendFrom: number;
+}
+
 export interface PatrolSearchConfig {
   /** One search per line, written as the job site expects (quotes, OR). */
   keywordGroups: string;
@@ -306,6 +322,8 @@ export interface CareerProfile {
   cvRawText: string;
   atsKeywords: AtsKeyword[];
   patrolGates: PatrolGates;
+  /** The user's own 1-5 scale for the To Apply list. */
+  scoringRubric?: ScoringRubric;
   /** Where the AI patrol searches for jobs. Optional for older saved profiles. */
   patrolSearch?: PatrolSearchConfig;
   /** Extra ATS terms for this user's field (comma separated). */
