@@ -165,7 +165,7 @@ const ApplicationDetail: React.FC<{ id: string; onClose: () => void }> = ({ id, 
         aria-modal="true"
         aria-label={`${app.jobTitle} @ ${app.company}`}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-2xl animate-[sheetUp_.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[92vh] w-full max-w-2xl animate-sheet sm:animate-dialog flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5 pb-4">
           <div className="min-w-0">

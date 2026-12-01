@@ -82,7 +82,7 @@ const DuplicateDialog: React.FC<{ ask: DuplicateInput & { resolve: (a: Duplicate
         aria-modal="true"
         aria-label={ask.title}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-md animate-[sheetUp_.22s_ease-out] overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5"
+        className="max-h-[90vh] w-full max-w-md animate-sheet sm:animate-dialog overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5"
       >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
         <h3 className="text-base font-semibold text-slate-900">{ask.title}</h3>
@@ -186,7 +186,7 @@ export const FeedbackHost: React.FC = () => {
         <div
           key={current.id}
           role="status"
-          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[75] mx-auto flex max-w-md animate-[toastIn_.22s_ease-out] items-center gap-3 rounded-2xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-xl backdrop-blur md:bottom-6"
+          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[75] mx-auto flex max-w-md animate-toast items-center gap-3 rounded-2xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-xl backdrop-blur md:bottom-6"
         >
           <CheckCircle2 className={`h-5 w-5 shrink-0 ${current.tone === 'error' ? 'text-rose-400' : 'text-emerald-400'}`} />
           <span className="min-w-0 flex-1 leading-snug">{current.message}</span>
@@ -216,7 +216,7 @@ export const FeedbackHost: React.FC = () => {
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm animate-[sheetUp_.22s_ease-out] rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5"
+            className="w-full max-w-sm animate-sheet sm:animate-dialog rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5"
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
             <h3 className="text-base font-semibold text-slate-900">{ask.title}</h3>

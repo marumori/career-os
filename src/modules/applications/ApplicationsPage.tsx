@@ -369,7 +369,7 @@ export const ApplicationsPage: React.FC = () => {
           {filtered.map((app) => (
             <div
               key={app.id}
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-colors duration-200 hover:border-slate-300"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -411,36 +411,35 @@ export const ApplicationsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3">
-                <div>
-                  <span className="text-slate-400">{t.applications.channel}: </span>
-                  {label(app.applicationChannel, isZh)}
-                </div>
-                <div>
-                  <span className="text-slate-400">{t.applications.method}: </span>
-                  {label(app.applicationMethod, isZh)}
-                </div>
-                <div>
-                  <span className="text-slate-400">{t.applications.evidenceSource}: </span>
-                  {app.evidenceSource}
-                </div>
-              </div>
-
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                <div className="flex flex-wrap gap-3">
-                  <span>
-                    {t.applications.appliedDate}:{' '}
-                    {formatDateBySetting(app.appliedDate, data.settings.dateFormat)}
-                  </span>
-                  <span>
-                    {t.applications.lastActivity}:{' '}
-                    {formatDateBySetting(app.lastActivityAt, data.settings.dateFormat)}
-                  </span>
-                </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
+                <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                  <div className="flex gap-1">
+                    <dt className="text-slate-400">{t.applications.channel}</dt>
+                    <dd className="text-slate-700">{label(app.applicationChannel, isZh)}</dd>
+                  </div>
+                  <div className="flex gap-1">
+                    <dt className="text-slate-400">{t.applications.method}</dt>
+                    <dd className="text-slate-700">{label(app.applicationMethod, isZh)}</dd>
+                  </div>
+                  <div className="flex gap-1">
+                    <dt className="text-slate-400">{t.applications.evidenceSource}</dt>
+                    <dd className="text-slate-700">{app.evidenceSource}</dd>
+                  </div>
+                  <div className="flex gap-1">
+                    <dt className="text-slate-400">{t.applications.appliedDate}</dt>
+                    <dd className="text-slate-700">{formatDateBySetting(app.appliedDate, data.settings.dateFormat)}</dd>
+                  </div>
+                  <div className="flex gap-1">
+                    <dt className="text-slate-400">{t.applications.lastActivity}</dt>
+                    <dd className="text-slate-700">{formatDateBySetting(app.lastActivityAt, data.settings.dateFormat)}</dd>
+                  </div>
+                </dl>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => handleEdit(app)}
+                    aria-label={isZh ? '編輯' : 'Edit'}
+                    title={isZh ? '編輯' : 'Edit'}
                     className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
                   >
                     <Edit2 className="h-4 w-4" />
@@ -454,6 +453,8 @@ export const ApplicationsPage: React.FC = () => {
                         toast({ message: zh ? '已刪除' : 'Deleted', actionLabel: zh ? '復原' : 'Undo', onAction: () => updateApplication(app.id, { deletedAt: null } as never) });
                       }
                     }}
+                    aria-label={isZh ? '刪除' : 'Delete'}
+                    title={isZh ? '刪除' : 'Delete'}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                   >
                     <Trash2 className="h-4 w-4" />
