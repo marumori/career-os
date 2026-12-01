@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUp, Bookmark, Check, CheckCircle2, ChevronDown, ClipboardPaste, ExternalLink, Laptop, Plus, ShieldCheck, Sparkles } from 'lucide-react';
+import { linkedInTimeRange, splitSearches } from '../../lib/prompts/patrol';
 import { toast } from '../../components/Feedback';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import {
@@ -23,9 +24,14 @@ export const LinkedInPanel: React.FC = () => {
   const selected = activeAtsKeywords.filter((k) => k.selected).map((k) => k.term);
   const firstRole = (data.careerProfile.targetRoles || '').split(/[,，]/)[0]?.trim();
 
-  const [keywords, setKeywords] = useState(firstRole || selected.slice(0, 2).join(' '));
+  const [keywords, setKeywords] = useState(
+    splitSearches(data.careerProfile.patrolSearch?.keywordGroups)[0] || firstRole || selected.slice(0, 2).join(' ')
+  );
   const [location, setLocation] = useState(data.careerProfile.preferredLocation || 'Hong Kong');
-  const [timeRange, setTimeRange] = useState('r1209600');
+  const [timeRange, setTimeRange] = useState(() => {
+    const r = linkedInTimeRange(data.careerProfile.patrolGates.maxDaysPosted || 14);
+    return ['r86400', 'r604800', 'r1209600', 'r2592000'].includes(r) ? r : 'r1209600';
+  });
   const [permanentOnly, setPermanentOnly] = useState(data.careerProfile.patrolGates.permanentOnly);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -38,7 +44,8 @@ export const LinkedInPanel: React.FC = () => {
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 5);
-  const chips = [...roleChips, ...selected.slice(0, 8)].filter((v, i, a) => a.indexOf(v) === i);
+  const savedSearches = splitSearches(data.careerProfile.patrolSearch?.keywordGroups).slice(0, 8);
+  const chips = [...savedSearches, ...roleChips, ...selected.slice(0, 8)].filter((v, i, a) => a.indexOf(v) === i);
 
   const [setupDone, setSetupDone] = useState(() => {
     try {

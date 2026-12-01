@@ -9,6 +9,7 @@ import {
   InterviewRecord,
   Opportunity,
   PatrolGates,
+  PatrolSearchConfig,
   PatrolLogEntry,
   AuditEvent,
   WorkspaceData,
@@ -46,6 +47,15 @@ export const DEFAULT_PATROL_GATES: PatrolGates = {
   maxDaysPosted: 14
 };
 
+export const DEFAULT_PATROL_SEARCH: PatrolSearchConfig = {
+  keywordGroups: '',
+  resultsPerGroup: 50,
+  agencySites: '',
+  companySites: '',
+  jobBoards: '',
+  webSearchSupplement: true
+};
+
 export const DEFAULT_CAREER_PROFILE: CareerProfile = {
   fullName: '',
   headline: '',
@@ -56,6 +66,7 @@ export const DEFAULT_CAREER_PROFILE: CareerProfile = {
   cvRawText: '',
   atsKeywords: [],
   patrolGates: DEFAULT_PATROL_GATES,
+  patrolSearch: DEFAULT_PATROL_SEARCH,
   updatedAt: new Date(0).toISOString()
 };
 
@@ -196,6 +207,10 @@ export const localWorkspace = {
       patrolGates: {
         ...DEFAULT_PATROL_GATES,
         ...(storedProfile.patrolGates ?? {})
+      },
+      patrolSearch: {
+        ...DEFAULT_PATROL_SEARCH,
+        ...(storedProfile.patrolSearch ?? {})
       }
     };
     const storedSettings = readJson<Partial<WorkspaceSettings>>(KEYS.settings, {});

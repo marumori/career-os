@@ -1,10 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, CalendarClock, ShieldCheck } from 'lucide-react';
+import { Bot, CalendarClock, Search, ShieldCheck } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CopyButton } from '../../components/CopyButton';
 import { AiSettingsPanel } from './AiSettingsPanel';
 import { AiSettings, MANUAL_ASSISTANT_URLS, readAiSettings } from '../../lib/ai/providers';
-import { buildPatrolPrompt, PatrolPersonalSources, readPatrolSources, savePatrolSources } from '../../lib/prompts/patrol';
+import {
+  buildPatrolPrompt,
+  effectiveSearches,
+  PatrolPersonalSources,
+  presetForLocation,
+  readPatrolSources,
+  savePatrolSources,
+  splitList
+} from '../../lib/prompts/patrol';
+import { DEFAULT_PATROL_SEARCH } from '../../lib/storage/localWorkspace';
+import { PatrolSearchConfig } from '../../types';
 
 const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
   chatgpt: {
@@ -26,12 +36,28 @@ const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
 };
 
 export const AiPage: React.FC = () => {
-  const { data, googleConnection, activeAtsKeywords } = useWorkspace();
+  const { data, googleConnection, activeAtsKeywords, updateCareerProfile } = useWorkspace();
   const isZh = data.settings.language === 'zh-HK';
   const [ai, setAi] = useState<AiSettings>(() => readAiSettings());
   const [sources, setSources] = useState<PatrolPersonalSources>(() => readPatrolSources());
 
-  const setField = (k: keyof PatrolPersonalSources, v: string) => {
+  // Where to look is part of the profile (synced across devices); saved when a field loses focus.
+  const savedSearch: PatrolSearchConfig = { ...DEFAULT_PATROL_SEARCH, ...(data.careerProfile.patrolSearch ?? {}) };
+  const [search, setSearch] = useState<PatrolSearchConfig>(savedSearch);
+  const commitSearch = (next: PatrolSearchConfig = search) => {
+    if (JSON.stringify(next) !== JSON.stringify(savedSearch)) updateCareerProfile({ patrolSearch: next });
+  };
+  const preset = presetForLocation(data.careerProfile.preferredLocation || '');
+  const loadPreset = () => {
+    if (!preset) return;
+    const merge = (cur: string, add: string[]) => Array.from(new Set([...splitList(cur), ...add])).join('\n');
+    const next = { ...search, agencySites: merge(search.agencySites, preset.agencies), jobBoards: merge(search.jobBoards, preset.boards) };
+    setSearch(next);
+    commitSearch(next);
+  };
+  const suggestedSearches = effectiveSearches({ ...data.careerProfile, patrolSearch: { ...search, keywordGroups: '' } });
+
+  const setField = <K extends keyof PatrolPersonalSources>(k: K, v: PatrolPersonalSources[K]) => {
     const next = { ...sources, [k]: v };
     setSources(next);
     savePatrolSources(next);
@@ -41,19 +67,19 @@ export const AiPage: React.FC = () => {
   const prompt = useMemo(
     () =>
       buildPatrolPrompt({
-        profile: data.careerProfile,
+        profile: { ...data.careerProfile, patrolSearch: search },
         sources,
         spreadsheetId: googleConnection.spreadsheetId,
         atsKeywords: activeAtsKeywords.filter((k) => k.selected).map((k) => k.term),
         assistant,
         statuses: data.settings.applicationStatuses
       }),
-    [data.careerProfile, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings.applicationStatuses]
+    [data.careerProfile, search, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings.applicationStatuses]
   );
   const tip = SCHEDULE_TIPS[assistant] ?? SCHEDULE_TIPS.other;
   const chatUrl = MANUAL_ASSISTANT_URLS[assistant as keyof typeof MANUAL_ASSISTANT_URLS];
 
-  const field = (k: keyof PatrolPersonalSources, en: string, zh: string, ph: string) => (
+  const field = (k: Exclude<keyof PatrolPersonalSources, 'loginBehaviour'>, en: string, zh: string, ph: string) => (
     <label className="block text-xs font-medium text-slate-700">
       {isZh ? zh : en}
       <input
@@ -63,6 +89,21 @@ export const AiPage: React.FC = () => {
         placeholder={ph}
         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
       />
+    </label>
+  );
+
+  const area = (k: 'keywordGroups' | 'agencySites' | 'companySites' | 'jobBoards', en: string, zh: string, ph: string, hint?: string) => (
+    <label className="block text-xs font-medium text-slate-700">
+      {isZh ? zh : en}
+      <textarea
+        rows={k === 'keywordGroups' ? 5 : 3}
+        value={search[k]}
+        onChange={(e) => setSearch({ ...search, [k]: e.target.value })}
+        onBlur={() => commitSearch()}
+        placeholder={ph}
+        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+      />
+      {hint && <span className="mt-1 block text-[11px] font-normal text-slate-500">{hint}</span>}
     </label>
   );
 
@@ -109,6 +150,88 @@ export const AiPage: React.FC = () => {
           <div className="md:col-span-2">
             {field('portals', 'Job portals to check', '要檢查的求職平台', 'LinkedIn Jobs Tracker; Michael Page applied jobs; …')}
           </div>
+          <label className="block text-xs font-medium text-slate-700 md:col-span-2">
+            {isZh ? '遇到登入頁時' : 'When a site asks to sign in'}
+            <select
+              value={sources.loginBehaviour ?? 'ask'}
+              onChange={(e) => setField('loginBehaviour', e.target.value as 'ask' | 'skip')}
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            >
+              <option value="ask">{isZh ? '請我登入（適合我在場時執行的排程）' : 'Ask me to sign in (when I am around)'}</option>
+              <option value="skip">{isZh ? '跳過該來源並記錄（適合無人看管的排程）' : 'Skip that source and log it (unattended runs)'}</option>
+            </select>
+          </label>
+        </div>
+        <div className="mt-5 rounded-lg border border-slate-200 p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+              <Search className="h-3.5 w-3.5 text-indigo-600" />
+              {isZh ? '到哪裡找新職位' : 'Where to look for new jobs'}
+            </h3>
+            {preset && (
+              <button
+                type="button"
+                onClick={loadPreset}
+                className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+              >
+                {isZh ? `加入常見${preset.labelZh}顧問公司及求職網站` : `Add common ${preset.label} recruiters and job boards`}
+              </button>
+            )}
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="md:col-span-2">
+              {area(
+                'keywordGroups',
+                'Searches to run (one per line)',
+                '要搜尋的關鍵字（每行一組）',
+                suggestedSearches.join('\n') || '"product manager"\n"product owner" OR "product lead"',
+                isZh
+                  ? `留空則使用目標職位。每組會在 LinkedIn 及以下網站各搜尋一次。`
+                  : 'Leave blank to use your target roles. Each line is searched once on LinkedIn and the sites below.'
+              )}
+            </div>
+            <label className="block text-xs font-medium text-slate-700">
+              {isZh ? '每組最少查看多少個結果' : 'Results to look at per search, at least'}
+              <input
+                type="number"
+                min={10}
+                step={5}
+                value={search.resultsPerGroup}
+                onChange={(e) => setSearch({ ...search, resultsPerGroup: Number(e.target.value) || 0 })}
+                onBlur={() => commitSearch()}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="flex items-center gap-2 self-end pb-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={search.webSearchSupplement}
+                onChange={(e) => {
+                  const next = { ...search, webSearchSupplement: e.target.checked };
+                  setSearch(next);
+                  commitSearch(next);
+                }}
+                className="rounded border-slate-300"
+              />
+              {isZh ? '容許一般網頁搜尋作補充' : 'Allow general web search as a supplement'}
+            </label>
+            {area('agencySites', 'Recruitment agency sites', '顧問公司網站', 'Agency A\nAgency B')}
+            {area('jobBoards', 'Other job boards', '其他求職網站', 'JobsDB\nIndeed')}
+            <div className="md:col-span-2">
+              {area(
+                'companySites',
+                'Employers whose careers sites to check',
+                '要查看官網職位的公司',
+                'Company A\nCompany B',
+                isZh ? '你的 AI 會使用其官網的職位搜尋（不少使用 Workday 或 SuccessFactors）。' : 'Your AI uses each careers site\'s own search (many run on Workday or SuccessFactors).'
+              )}
+            </div>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            {isZh
+              ? '巡檢會逐個來源記錄查看了多少個職位、多少個合資格；未能檢查的來源會列為 Not Checked。這裡的設定會隨你的 Google Sheet 一併同步。'
+              : 'The patrol records how many jobs it looked at and how many qualified for each source; anything it could not check is listed as Not Checked. These settings sync with your Google Sheet.'}
+          </p>
         </div>
         {!googleConnection.spreadsheetId && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

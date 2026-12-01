@@ -1,3 +1,4 @@
+import { describeSalaryGate } from '../gates/salaryGate';
 import { CareerProfile, CvVersion } from '../../types';
 
 /**
@@ -36,7 +37,7 @@ export function buildCvReviewPrompt({ cv, profile, jobDescription, language, tar
 - 目標方向 / Target roles: ${targets}
 - 地點 / Location: ${profile.preferredLocation || '—'}
 - LinkedIn: ${profile.linkedinUrl || '未提供 / not provided'}
-- 求職門檻 / Gates: 月薪 ≥ ${gates.minSalaryHkd || '—'}；年假 ≥ ${gates.minAnnualLeaveDays || '—'} 日；排除職稱 ${gates.excludedTitles || '—'}
+- 求職門檻 / Gates: ${describeSalaryGate(gates, true)}；排除職稱 ${gates.excludedTitles || '—'}
 ${jobDescription?.trim() ? `\n### 目標 JD / Target job description\n${jobDescription.trim()}\n` : ''}
 ### 輸出 / Output (use these headings)
 
