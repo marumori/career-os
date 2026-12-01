@@ -30,6 +30,45 @@ export type EntityPrefix =
 
 export type RefreshState = 'idle' | 'loading' | 'success' | 'error';
 
+export type JobEvaluationDecision = 'Apply' | 'Consider' | 'Research first' | 'Skip';
+
+export interface JobEvaluationDimension {
+  key: 'cvMatch' | 'direction' | 'comp' | 'culture' | 'redFlags';
+  /** 1-5, or null when there was no evidence (never defaulted to 3). */
+  score: number | null;
+  evidence: 'supported' | 'partial' | 'unknown';
+  note: string;
+}
+
+export interface JobEvaluationGap {
+  requirement: string;
+  importance: 'critical' | 'high' | 'meaningful' | 'preferred' | 'low_signal';
+  /** stated = JD must-have wording, structural = JD layout, inferred = AI's market guess. */
+  source: 'stated' | 'structural' | 'inferred';
+  match: 'strong' | 'partial' | 'missing';
+  risk: string;
+  mitigation: string;
+}
+
+export interface JobEvaluation {
+  /** Global 1.0-5.0 score. */
+  score: number;
+  /** Always derived from score, hard stops and legitimacy, never taken from the AI. */
+  decision: JobEvaluationDecision;
+  verdict: string;
+  dimensions: JobEvaluationDimension[];
+  hardStops: string[];
+  legitimacy: 'high' | 'caution' | 'suspicious';
+  legitimacyNote: string;
+  gaps: JobEvaluationGap[];
+  strengths: string[];
+  /** The AI's full answer (Markdown), capped. */
+  report: string;
+  provider: string;
+  model?: string;
+  evaluatedAt: string;
+}
+
 export interface Opportunity {
   id: string;
   company: string;
@@ -49,6 +88,8 @@ export interface Opportunity {
   atsBenchmarks?: string[];
   /** Full job description text, when captured (bookmark, paste or file). */
   jobDescription?: string;
+  /** Latest "should I apply?" evaluation (method adapted from career-ops). */
+  evaluation?: JobEvaluation;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
