@@ -5,7 +5,7 @@ import { label } from '../../lib/i18n/labels';
 import { downloadText } from '../../components/CopyButton';
 import { toast } from '../../components/Feedback';
 import { icsFileName, interviewToIcs } from '../../lib/calendar/ics';
-import { InterviewRecord } from '../../types';
+import { FollowUpMode, InterviewRecord } from '../../types';
 
 export const OPEN_APPLICATION_EVENT = 'career-os:open-application';
 
@@ -226,6 +226,18 @@ const ApplicationDetail: React.FC<{ id: string; onClose: () => void }> = ({ id, 
               </button>
             }
           >
+            <label className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              {L('Follow-up reminders', '跟進提醒')}
+              <select
+                value={app.followUpMode ?? 'normal'}
+                onChange={(e) => updateApplication(app.id, { followUpMode: e.target.value as FollowUpMode }, false)}
+                className="min-h-[32px] rounded-lg border border-slate-200 px-2 text-xs"
+              >
+                <option value="normal">{L('Remind me when it goes quiet', '沒有消息時提醒我')}</option>
+                <option value="combined">{L('Followed up together with another application', '與其他申請合併跟進')}</option>
+                <option value="none">{L('Do not chase this one', '不主動跟進')}</option>
+              </select>
+            </label>
             {linked.actions.length === 0 ? (
               <p className="text-xs text-slate-400">{L('Nothing planned.', '暫時沒有計劃。')}</p>
             ) : (

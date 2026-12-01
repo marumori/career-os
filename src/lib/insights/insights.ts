@@ -91,7 +91,7 @@ export function headlines(data: WorkspaceData, facts: AppFacts[]): Headline[] {
   const urgent = data.settings.followUpUrgencyDays.urgent || 14;
   const due = data.actions.filter((a) => !a.deletedAt && a.status !== 'Completed' && a.dueDate <= today);
   const quiet = facts.filter(
-    (f) => ['Applied', 'Screening'].includes(f.app.status) && (Date.now() - new Date(f.app.lastActivityAt).getTime()) / 86_400_000 >= urgent
+    (f) => ['Applied', 'Viewed', 'Screening'].includes(f.app.status) && (Date.now() - new Date(f.app.lastActivityAt).getTime()) / 86_400_000 >= urgent
   );
   const pick = (fn: (f: AppFacts) => boolean) => facts.filter(fn).map((f) => f.app.id);
   return [

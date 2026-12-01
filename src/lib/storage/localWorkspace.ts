@@ -222,6 +222,12 @@ export const localWorkspace = {
         ...(storedSettings.followUpUrgencyDays ?? {})
       }
     };
+    // "Viewed" (a recruiter opened the application) arrived after the first release: add it after Applied.
+    if (settings.applicationStatuses.includes('Applied') && !settings.applicationStatuses.includes('Viewed')) {
+      const list = [...settings.applicationStatuses];
+      list.splice(list.indexOf('Applied') + 1, 0, 'Viewed');
+      settings.applicationStatuses = list;
+    }
 
     if (trigger !== 'internal') appendAuditEvent({
       eventType: 'READ',

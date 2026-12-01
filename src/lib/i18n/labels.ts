@@ -5,6 +5,7 @@
 const ZH: Record<string, string> = {
   // application statuses
   Applied: '已申請',
+  Viewed: '已被查看',
   Screening: '篩選中',
   Interviewing: '面試中',
   Offer: 'Offer',

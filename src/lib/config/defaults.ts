@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   defaultSalaryPeriod: 'Monthly',
   applicationStatuses: [
     'Applied',
+    'Viewed',
     'Screening',
     'Interviewing',
     'Offer',
@@ -65,6 +66,14 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
     warning: 7,
     urgent: 14
   },
+  followUpRules: [
+    { status: 'Applied', afterDays: 10 },
+    { status: 'Viewed', afterDays: 7 },
+    { status: 'Screening', afterDays: 7 },
+    { status: 'Interviewing', afterDays: 5 }
+  ],
+  followUpWorkingDays: true,
+  rollOverdueFollowUps: true,
   schemaVersion: SCHEMA_VERSION
 };
 

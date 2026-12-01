@@ -22,7 +22,7 @@ import { label } from '../../lib/i18n/labels';
 import { quietApplications } from '../../lib/automation/automation';
 import { openApplication } from '../applications/ApplicationDetail';
 
-const ACTIVE_STATUSES = ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected'];
+const ACTIVE_STATUSES = ['Applied', 'Viewed', 'Screening', 'Interviewing', 'Offer', 'Rejected'];
 
 /**
  * Home: a guided hub. It shows where the user is in the job-search journey

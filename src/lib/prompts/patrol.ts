@@ -1,4 +1,4 @@
-import { CareerProfile, PatrolSearchConfig } from '../../types';
+import { CareerProfile, PatrolSearchConfig, WorkspaceSettings } from '../../types';
 import { SHEET_HEADERS, SHEET_TABS, UPDATE_SOURCES } from '../google/sheetsSync';
 import { describeSalaryGate } from '../gates/salaryGate';
 import { DEFAULT_PATROL_SEARCH } from '../storage/localWorkspace';
@@ -53,6 +53,31 @@ export interface PatrolPromptInput {
   atsKeywords: string[];
   assistant: string;
   statuses?: string[];
+  /** Follow-up timing; when missing the follow-up section is left out. */
+  settings?: WorkspaceSettings;
+}
+
+/** The follow-up section of the patrol prompt, from the user's per-status timing. */
+export function buildFollowUpSection(settings: WorkspaceSettings): string {
+  const closed = ['Rejected', 'Withdrawn', 'Accepted', 'Offer', 'On Hold'];
+  const unit = settings.followUpWorkingDays ? '個工作日' : '日';
+  const rules = settings.applicationStatuses
+    .filter((st) => !closed.includes(st))
+    .map((st) => {
+      const r = settings.followUpRules?.find((x) => x.status === st);
+      const days = r ? r.afterDays : settings.followUpUrgencyDays.warning || 7;
+      return days > 0 ? `${st} 滿 ${days} ${unit}` : '';
+    })
+    .filter(Boolean);
+  if (rules.length === 0) return '';
+  const nextDay = settings.followUpWorkingDays ? '下一個工作日' : '明天';
+  return `【跟進節奏】
+- 只處理 Tracker 中 Next Step Date 空白的進行中申請：距 Last Update ${rules.join('、')}，就在 Next Step 寫具體跟進動作（向誰、經甚麼渠道），Next Step Date 填${nextDay}。
+- 不處理：職位已關閉的申請、Fit 為 Low 的申請，以及 Next Step 或 Notes 已寫「不主動跟進」或「合併跟進」的申請。
+${settings.rollOverdueFollowUps === false ? '' : `- 已過期的 Next Step Date：若本次巡檢沒有新消息，改為${nextDay}，並在 Next Step 註明「跟進中，未有回覆」。
+`}- 只建議跟進，不發訊息。
+
+`;
 }
 
 /** "a, b\nc" → ['a', 'b', 'c'] */
@@ -116,7 +141,7 @@ export function presetForLocation(location: string): (typeof SOURCE_PRESETS)[str
 
 const or = (v: string | undefined, fallback: string) => (v && v.trim() ? v.trim() : fallback);
 
-export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant, statuses: statusList }: PatrolPromptInput): string {
+export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant, statuses: statusList, settings }: PatrolPromptInput): string {
   const statuses = (statusList?.length ? statusList : ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn']).join(' / ');
   const g = profile.patrolGates;
   const location = or(profile.preferredLocation, 'Hong Kong');
@@ -150,6 +175,7 @@ export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords
     ? '遇登入頁或存取權限不足，暫停該來源並請使用者登入／授權；使用者未回應則記入 Not Checked，繼續其他來源。'
     : '遇登入頁或存取權限不足即停止該來源，記入 Not Checked 及原因，繼續其他來源。';
   const loginShort = ask ? '遇登入或頁面無法載入即請使用者登入，不繞過驗證。' : '遇登入或頁面無法載入即停止該來源並記錄，不繞過驗證。';
+  const followUpSection = settings ? buildFollowUpSection(settings) : '';
   const sheet = spreadsheetId ?? '<連接 Google 後自動填入 / filled in after you connect Google>';
   const browserLine =
     assistant === 'chatgpt'
@@ -200,7 +226,7 @@ Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭�
 - 只有有變動才寫；日期一律 yyyy-mm-dd 純文字。來源及判斷標籤使用 [已驗證：郵件/訊息/Portal]、[公開推論]、[待確認假設]。
 - 不得在無相應 Sheets/browser 寫入工具、權限或環境時宣稱更新成功；可先整理候選及建議更新，並在報告標明未寫入。
 
-【巡檢紀錄】
+${followUpSection}【巡檢紀錄】
 最後一步，在 ${SHEET_TABS.patrol} 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。全部資料來源均實際檢查方可「完整」；任一來源未檢查即「不完整」；Sheet 讀取或寫入失敗即「失敗」。只 append 不修改舊列；若無法 append，在報告明示。
 
 【報告】

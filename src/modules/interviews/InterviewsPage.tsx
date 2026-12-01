@@ -63,7 +63,7 @@ export const InterviewsPage: React.FC = () => {
       prepNotes: prepNotes.trim() || undefined
     });
     const linked = activeApplications.find((a) => a.id === linkedApplicationId);
-    if (linked && ['Applied', 'Screening'].includes(linked.status)) {
+    if (linked && ['Applied', 'Viewed', 'Screening'].includes(linked.status)) {
       const prev = linked.status;
       updateApplication(linked.id, { status: 'Interviewing' });
       toast({

@@ -72,9 +72,10 @@ export const AiPage: React.FC = () => {
         spreadsheetId: googleConnection.spreadsheetId,
         atsKeywords: activeAtsKeywords.filter((k) => k.selected).map((k) => k.term),
         assistant,
-        statuses: data.settings.applicationStatuses
+        statuses: data.settings.applicationStatuses,
+        settings: data.settings
       }),
-    [data.careerProfile, search, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings.applicationStatuses]
+    [data.careerProfile, search, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings]
   );
   const tip = SCHEDULE_TIPS[assistant] ?? SCHEDULE_TIPS.other;
   const chatUrl = MANUAL_ASSISTANT_URLS[assistant as keyof typeof MANUAL_ASSISTANT_URLS];

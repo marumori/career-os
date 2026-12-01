@@ -108,6 +108,8 @@ export interface Application {
   evidenceSource: string;
   cvVersionId?: string;
   notes?: string;
+  /** "none": never remind me to follow up. "combined": followed up together with another application. */
+  followUpMode?: FollowUpMode;
   lastActivityAt: string;
   createdAt: string;
   updatedAt: string;
@@ -419,7 +421,20 @@ export interface WorkspaceSettings {
     warning: number;
     urgent: number;
   };
+  /** Days without news before a follow-up is due, per status. Statuses not listed use followUpUrgencyDays.warning. */
+  followUpRules?: FollowUpRule[];
+  /** Count follow-up dates in working days (Mon-Fri) instead of calendar days. */
+  followUpWorkingDays?: boolean;
+  /** Move overdue automatic follow-ups to the next working day, noting that there is still no reply. */
+  rollOverdueFollowUps?: boolean;
   schemaVersion: string;
+}
+
+export type FollowUpMode = 'normal' | 'none' | 'combined';
+
+export interface FollowUpRule {
+  status: string;
+  afterDays: number;
 }
 
 export interface WorkspaceData {

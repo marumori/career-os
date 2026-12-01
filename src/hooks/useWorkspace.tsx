@@ -26,7 +26,9 @@ import { label } from '../lib/i18n/labels';
 import {
   afterApplicationCreated,
   afterApplicationStatusChanged,
+  afterFollowUpModeChanged,
   afterInterviewCreated,
+  rollOverdueFollowUps,
   afterInterviewStatusChanged,
   suggestStatusFromInterview,
   upsertContactFromSender
@@ -388,6 +390,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (autoPushTimerRef.current) window.clearTimeout(autoPushTimerRef.current);
     };
   }, [load]);
+
+  // Once a day is enough, but opening the app is when it matters: overdue automatic
+  // follow-ups move to today (or the next working day) with a "still no reply" note.
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const moved = rollOverdueFollowUps(localWorkspace.loadAll());
+        if (moved.length > 0) {
+          reloadSilentlyRef.current?.();
+          scheduleAutoSheetSync();
+        }
+      } catch {
+        /* a damaged record must not stop the app from opening */
+      }
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [scheduleAutoSheetSync]);
 
   // Handle OAuth callback AND 1-click LinkedIn Bookmarklet import (?li_title=...)
   useEffect(() => {
@@ -880,6 +899,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const before = localWorkspace.loadAll().applications.find((a) => a.id === id);
         const updated = localWorkspace.updateApplication(id, patch, isMeaningfulActivity);
         if (before && updated && patch.status && patch.status !== before.status) afterApplicationStatusChanged(updated, before.status, localWorkspace.loadAll());
+        if (before && updated && patch.followUpMode !== undefined && patch.followUpMode !== before.followUpMode) afterFollowUpModeChanged(updated, localWorkspace.loadAll());
       }, true),
     deleteApplication: (id) => safeRun(() => localWorkspace.softDeleteApplication(id), true),
     createAction: (input) => safeRun(() => localWorkspace.createAction(input), true),

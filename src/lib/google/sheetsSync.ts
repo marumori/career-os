@@ -446,7 +446,7 @@ function dashboardValues(active: string[], quietDays = 14): Row[] {
     ['Withdrawn', `=COUNTIF(${T}!D2:D,"Withdrawn")`, '你主動撤回 · you withdrew'],
     ['Response rate', `=IFERROR(TEXT((${total}-COUNTIF(${T}!D2:D,"Applied")-COUNTIF(${T}!D2:D,"Withdrawn"))/${total},"0%"),"—")`, '公司有回覆的申請 ÷ Total（不計 Applied 及 Withdrawn）· replied ÷ all'],
     ['Follow-ups due', `=SUMPRODUCT((${T}!F2:F<>"")*(${T}!F2:F<=TEXT(TODAY(),"yyyy-mm-dd")))`, '下一步日期已到 · next step due'],
-    [`Quiet ≥ ${quietDays} days`, `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=${quietDays})*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Screening"},0)))`, `超過 ${quietDays} 日沒有更新 · no news for ${quietDays}+ days`],
+    [`Quiet ≥ ${quietDays} days`, `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=${quietDays})*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Viewed","Screening"},0)))`, `超過 ${quietDays} 日沒有更新 · no news for ${quietDays}+ days`],
     ['To review', `=COUNTA(${A}!C2:C)`, 'To Apply 待決定 · jobs waiting for a decision'],
     ['New updates', `=COUNTIFS(${U}!E2:E,"<>",${U}!J2:J,"<>Applied",${U}!J2:J,"<>Dismissed")`, 'Updates 未處理 · updates to review']
   ];
