@@ -1,3 +1,4 @@
+import { checkSalaryGate, parsePay } from '../gates/salaryGate';
 import {
   AtsFitEvaluation,
   AtsKeyword,
@@ -431,6 +432,11 @@ export function evaluateJobAtsFit(
     }
   }
 
+  const salaryGate = checkSalaryGate(gates, parsePay(job.salaryRange, job.descriptionSnippet ?? ''));
+  if (salaryGate === 'below') {
+    exclusionReasons.push('Below salary gate');
+  }
+
   if (gates.permanentOnly && /\b(contract|intern|internship|temporary|part[- ]time)\b/i.test(job.jobTitle)) {
     exclusionReasons.push('Non-permanent role');
   }
@@ -486,6 +492,7 @@ export function evaluateJobAtsFit(
       missingKeywords: missingKeywords.slice(0, 6),
       benchmarkTags,
       exclusionReasons,
+      salaryGate,
       rationale: exclusionReasons.join(' · ')
     };
   }
@@ -503,6 +510,9 @@ export function evaluateJobAtsFit(
   if (missingKeywords.length > 0) {
     rationaleParts.push(`Gap: ${missingKeywords.slice(0, 3).join(', ')}`);
   }
+  if (salaryGate === 'unknown') {
+    rationaleParts.push('Pay/leave not stated: check before applying');
+  }
   if (rationaleParts.length === 0) {
     rationaleParts.push('Upload CV or add ATS keywords for deeper keyword-level fit scoring.');
   }
@@ -515,6 +525,7 @@ export function evaluateJobAtsFit(
     missingKeywords: missingKeywords.slice(0, 6),
     benchmarkTags,
     exclusionReasons: [],
+    salaryGate,
     rationale: rationaleParts.join(' | ')
   };
 }

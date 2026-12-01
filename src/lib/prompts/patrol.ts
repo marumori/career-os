@@ -1,5 +1,7 @@
-import { CareerProfile } from '../../types';
+import { CareerProfile, PatrolSearchConfig } from '../../types';
 import { SHEET_HEADERS, SHEET_TABS, UPDATE_SOURCES } from '../google/sheetsSync';
+import { describeSalaryGate } from '../gates/salaryGate';
+import { DEFAULT_PATROL_SEARCH } from '../storage/localWorkspace';
 
 /**
  * Daily job-search patrol prompt template, for the user's own AI agent
@@ -16,6 +18,8 @@ export interface PatrolPersonalSources {
   portals: string;
   recruiterNames: string;
   companiesToWatch: string;
+  /** At a sign-in page: ask the user to sign in, or skip that source and record it. */
+  loginBehaviour?: 'ask' | 'skip';
 }
 
 export const DEFAULT_PATROL_SOURCES: PatrolPersonalSources = {
@@ -23,7 +27,8 @@ export const DEFAULT_PATROL_SOURCES: PatrolPersonalSources = {
   chatSources: '',
   portals: 'LinkedIn Jobs Tracker (Applied/Interview)',
   recruiterNames: '',
-  companiesToWatch: ''
+  companiesToWatch: '',
+  loginBehaviour: 'ask'
 };
 
 const SOURCES_KEY = 'career_os_v5_patrol_sources';
@@ -50,12 +55,101 @@ export interface PatrolPromptInput {
   statuses?: string[];
 }
 
+/** "a, b\nc" → ['a', 'b', 'c'] */
+export function splitList(v: string | undefined): string[] {
+  return String(v ?? '')
+    .split(/[\n,，;；]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** One search per line; commas stay inside a search (they are part of OR lists). */
+export function splitSearches(v: string | undefined): string[] {
+  return String(v ?? '')
+    .split(/\n+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** The searches to run: the user's own, else one per target role. */
+export function effectiveSearches(profile: CareerProfile): string[] {
+  const own = splitSearches(profile.patrolSearch?.keywordGroups);
+  if (own.length) return own;
+  return splitList(profile.targetRoles).slice(0, 6).map((r) => `"${r.replace(/"/g, '')}"`);
+}
+
+/** LinkedIn's f_TPR value for "posted in the last N days". */
+export function linkedInTimeRange(days: number): string {
+  return `r${Math.max(1, Math.round(days || 14)) * 86400}`;
+}
+
+/** Starter lists people can load and then edit. Nothing is used until they save it. */
+export const SOURCE_PRESETS: Record<string, { label: string; labelZh: string; agencies: string[]; boards: string[] }> = {
+  'hong kong': {
+    label: 'Hong Kong',
+    labelZh: '香港',
+    agencies: ['Michael Page', 'Hays', 'Robert Walters', 'Morgan McKinley', 'Randstad', 'Robert Half', 'Adecco', 'Gravitas', 'PERSOL'],
+    boards: ['JobsDB', 'CTgoodjobs', 'Indeed']
+  },
+  singapore: {
+    label: 'Singapore',
+    labelZh: '新加坡',
+    agencies: ['Michael Page', 'Hays', 'Robert Walters', 'Morgan McKinley', 'Randstad', 'Robert Half', 'Adecco', 'PERSOL Kelly'],
+    boards: ['MyCareersFuture', 'JobStreet', 'Indeed']
+  },
+  'united kingdom': {
+    label: 'United Kingdom',
+    labelZh: '英國',
+    agencies: ['Michael Page', 'Hays', 'Robert Walters', 'Morgan McKinley', 'Randstad', 'Robert Half', 'Harvey Nash'],
+    boards: ['Indeed', 'Reed', 'Totaljobs']
+  }
+};
+
+export function presetForLocation(location: string): (typeof SOURCE_PRESETS)[string] | null {
+  const l = location.trim().toLowerCase();
+  if (!l) return null;
+  if (/hong\s*kong|香港|\bhk\b/.test(l)) return SOURCE_PRESETS['hong kong'];
+  if (/singapore|新加坡/.test(l)) return SOURCE_PRESETS.singapore;
+  if (/united kingdom|\buk\b|london|england/.test(l)) return SOURCE_PRESETS['united kingdom'];
+  return null;
+}
+
 const or = (v: string | undefined, fallback: string) => (v && v.trim() ? v.trim() : fallback);
 
 export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant, statuses: statusList }: PatrolPromptInput): string {
   const statuses = (statusList?.length ? statusList : ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn']).join(' / ');
   const g = profile.patrolGates;
   const location = or(profile.preferredLocation, 'Hong Kong');
+  const search: PatrolSearchConfig = { ...DEFAULT_PATROL_SEARCH, ...(profile.patrolSearch ?? {}) };
+  const days = g.maxDaysPosted || 14;
+  const searches = effectiveSearches(profile);
+  const perGroup = Math.max(10, search.resultsPerGroup || 50);
+  const agencies = splitList(search.agencySites);
+  const companies = splitList(search.companySites);
+  const boards = splitList(search.jobBoards);
+  const sourceLines = [
+    searches.length
+      ? `- LinkedIn（主要來源）：地點 ${location}、最近 ${days} 日（f_TPR=${linkedInTimeRange(days)}）${g.permanentOnly ? '、Full-time' : ''}。以下每組關鍵字各搜一次，每組最少看 ${perGroup} 個結果（約首 ${Math.ceil(perGroup / 25)} 頁）：\n${searches.map((q, i) => `  ${i + 1}. ${q}`).join('\n')}`
+      : '- LinkedIn：<先在 Career OS 設定目標職位或搜尋關鍵字 / set target roles or searches in Career OS first>',
+    agencies.length
+      ? `- 顧問公司網站：${agencies.join('、')}。在其${location}網站職位搜尋用上面的關鍵字，只看 ${days} 日內刊登。`
+      : '',
+    companies.length
+      ? `- 公司官網：${companies.join('、')}。用官網職位搜尋（不少使用 Workday、SuccessFactors），關鍵字同上。`
+      : '',
+    boards.length ? `- 其他求職網站：${boards.join('、')}。關鍵字同上，只看 ${days} 日內刊登。` : '',
+    search.webSearchSupplement
+      ? `- WebSearch 只作補充，例如 site:myworkdayjobs.com "${location}" ${searches[0] ?? '"<keyword>"'}。不要以一般網頁搜尋結果代替以上來源。`
+      : '- 不使用一般網頁搜尋。'
+  ].filter(Boolean);
+  const sourceList = sourceLines.join('\n');
+  const extraTiers = (g.extraSalaryTiers ?? []).length > 0;
+  const allTiersNote = extraTiers ? '（符合任何一個組合即可）' : '';
+  const ask = (sources.loginBehaviour ?? 'ask') === 'ask';
+  const loginLine = ask
+    ? '遇登入頁或存取權限不足，暫停該來源並請使用者登入／授權；使用者未回應則記入 Not Checked，繼續其他來源。'
+    : '遇登入頁或存取權限不足即停止該來源，記入 Not Checked 及原因，繼續其他來源。';
+  const loginShort = ask ? '遇登入或頁面無法載入即請使用者登入，不繞過驗證。' : '遇登入或頁面無法載入即停止該來源並記錄，不繞過驗證。';
   const sheet = spreadsheetId ?? '<連接 Google 後自動填入 / filled in after you connect Google>';
   const browserLine =
     assistant === 'chatgpt'
@@ -69,7 +163,7 @@ export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords
   return `每日求職狀態巡檢及職位推薦（${location}）。以使用者最新 CV、LinkedIn profile（若可讀取已連接/公開頁面）及近期職涯資料作為基準，建立/更新 ATS keyword mapping，推薦高匹配職位並自主更新 Google Sheet Tracker。不得假設可存取未提供的 CV/LinkedIn；若不可讀，使用可用的既有職涯資料，明確標示缺失及不作虛構。
 
 【安全及執行限制】
-- 僅查看，不輸入密碼、不發訊息、不提交任何申請、不點擊送出/提交/付款等操作；遇登入頁或存取權限不足即停止該來源並記錄。
+- 僅查看，不輸入密碼、不發訊息、不提交任何申請、不點擊送出/提交/付款等操作；${loginLine}
 - 不開啟個人/銀行/帳單郵件及個人對話。郵件只搜尋求職相關內容。
 - ${browserLine}
 - Google Sheet ID: ${sheet}。任何寫入前先讀最新值，寫入後讀回核對；只修改本任務授權欄位。
@@ -78,15 +172,23 @@ export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords
 1) 求職郵件（收件匣及 Sent）：${or(sources.emailAccounts, '<填寫你的求職電郵帳戶 / add your job-search email accounts>')}。搜尋公司名${sources.companiesToWatch.trim() ? `（${sources.companiesToWatch.trim()}）` : ''}、interview、application、unfortunately、regret、invitation、recruiter 名等求職關鍵字；核對近14日已傳送 CV 的收件人、公司、職位、日期及退信狀態。
 2) 訊息：${or(sources.chatSources, '（未設定，略過 / not set, skip）')}${sources.recruiterNames.trim() ? `：只搜尋已知 recruiter/公司對話（${sources.recruiterNames.trim()}），只讀取求職相關訊息。` : '。'}
 3) 求職平台：${or(sources.portals, 'LinkedIn Jobs Tracker (Applied/Interview)')}。
-遇登入或頁面無法載入即停止，不繞過驗證。
+${loginShort}
 
 【職位搜尋及 ATS 評估】
-- 搜尋${location}、最近 ${g.maxDaysPosted || 14} 日發布${g.permanentOnly ? '、永久' : ''}職位。
+- 搜尋${location}、最近 ${days} 日發布${g.permanentOnly ? '、永久' : ''}職位。
 - 方向：${or(profile.targetRoles, '<目標職位 / target roles>')}${profile.headline ? `；個人定位：${profile.headline}` : ''}。
 - 候選人 ATS keywords：${atsKeywords.length ? atsKeywords.join('、') : '<先在 Career OS 上傳 CV 以產生 / upload a CV in Career OS first>'}。
-- Salary gate：${g.minSalaryHkd ? `月薪 ≥ ${g.minSalaryHkd}` : '未設定'}${g.minAnnualLeaveDays ? `；年假 ≥ ${g.minAnnualLeaveDays} 日` : ''}。薪酬或年假未公開，標示未知，不自行推算或當已符合門檻；可列作待判斷而非合格推薦。
+- Salary gate：${describeSalaryGate(g, true)}${allTiersNote}。薪酬或年假未公開，標示未知，不自行推算或當已符合門檻；可列作待判斷而非合格推薦。
 - 排除職稱：${or(g.excludedTitles, '—')}。排除公司：${or(g.excludedCompanies, '—')}。排除條件：${or(g.excludedConditions, '—')}。逐職位判斷，不要一概排除整類公司。已在 Tracker 或 To Apply 的同/近同職位去重。
 - ATS Fit：基於 CV/profile 與 JD 的實際詞彙逐項比對（職責、工具/控制框架、監管、跨部門、年資/職級、地區/語言、薪酬/年假）。計算 0–100 fit score，明確區分已具備、可轉移、缺口；不為迎合 ATS 捏造技能/經歷。高匹配（≥75/100）優先列入 To Apply。每個候選列出 JD 原文 ATS keywords、CV 已有對應詞、需補強/缺失詞、Fit rationale、監管/同業基準標籤及來源連結。
+
+【職位來源清單（每次必掃）】
+${sourceList}
+- 遇登入頁、驗證或封鎖：記入 Not Checked，不繞過；其他來源照常掃描。
+
+【掃描覆蓋紀錄】
+- Patrol Log 的 Checked 欄逐個來源寫掃描數字，例如「LinkedIn ${searches.length} 組／看了 N 個／合資格 N」「<顧問公司> 看了 N 個／合資格 N」。
+- 報告列出：掃描總數、去重後新職位數、因排除條件剔除數（按原因：職稱／公司／條件／薪酬門檻／非永久／已在 Tracker 或 To Apply）、加入 To Apply 數。
 
 【Google Sheet 寫入】
 Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭，按表頭名稱寫入，不假設欄位/列號；不要改動 Dashboard 及隱藏的 _CareerOS 分頁；Tracker 的 Days Since Update 是公式欄，留空不寫）：
@@ -99,11 +201,12 @@ Career OS Sheet 分頁（由 Career OS 建立；寫入前先讀第 1 列表頭�
 - 不得在無相應 Sheets/browser 寫入工具、權限或環境時宣稱更新成功；可先整理候選及建議更新，並在報告標明未寫入。
 
 【巡檢紀錄】
-最後一步，在 ${SHEET_TABS.patrol} 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。只 append 不修改舊列。
+最後一步，在 ${SHEET_TABS.patrol} 分頁 append 一列並讀回確認：Run At（${location} 時間 yyyy-mm-dd HH:mm，純文字）| Result（完整/不完整/失敗）| Checked | Not Checked（未檢查來源及原因；無則 —）| Changes（本次寫入改動列數）| Summary。全部資料來源均實際檢查方可「完整」；任一來源未檢查即「不完整」；Sheet 讀取或寫入失敗即「失敗」。只 append 不修改舊列；若無法 append，在報告明示。
 
 【報告】
 - High-level summary：新增職位數、優先推薦數、更新列數、巡檢完整度、阻礙。
+- 掃描覆蓋：各來源掃描數、去重後新職位數、按原因剔除數、加入 To Apply 數；Not Checked 來源及原因。
 - 推薦列表：Company | Job Title | Fit score | 薪酬/年假 | ATS keyword gaps | Regulatory/peer benchmarks | Link | Tracker action。
 - 狀態變更表：ID | Company | 舊→新 Status | Source | Next Step。
-- 若無變化，簡報「本次巡檢無狀態變化」；仍完成 Patrol Log。`;
+- 若無變化，簡報「本次巡檢無狀態變化」及 Dashboard 的 Total／Active／Interviewing 數值；仍完成 Patrol Log。`;
 }

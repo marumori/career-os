@@ -648,6 +648,69 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             />
           </div>
+          <div className="sm:col-span-2 rounded-lg border border-dashed border-slate-200 p-3">
+            <p className="mb-2 text-xs font-medium text-slate-700">
+              {isZh ? '其他可接受的薪酬／年假組合（符合任何一個即可）' : 'Other pay / leave combinations you accept (any one is enough)'}
+            </p>
+            {(profile.patrolGates.extraSalaryTiers ?? []).map((tier, i) => {
+              const setTier = (patch: Partial<typeof tier>) => {
+                const tiers = [...(profile.patrolGates.extraSalaryTiers ?? [])];
+                tiers[i] = { ...tier, ...patch };
+                setProfile({ ...profile, patrolGates: { ...profile.patrolGates, extraSalaryTiers: tiers } });
+              };
+              return (
+                <div key={i} className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-500">{isZh ? '或 月薪 ≥' : 'or pay ≥'}</span>
+                  <input
+                    value={tier.minMonthly}
+                    onChange={(e) => setTier({ minMonthly: e.target.value })}
+                    placeholder="62000"
+                    aria-label={isZh ? '最低月薪' : 'Minimum monthly pay'}
+                    className="w-24 rounded-lg border border-slate-200 px-2 py-1.5"
+                  />
+                  <span className="text-slate-500">{isZh ? '年假 ≥' : 'leave ≥'}</span>
+                  <input
+                    value={tier.minLeaveDays}
+                    onChange={(e) => setTier({ minLeaveDays: e.target.value })}
+                    placeholder="15"
+                    aria-label={isZh ? '最少年假日數' : 'Minimum leave days'}
+                    className="w-16 rounded-lg border border-slate-200 px-2 py-1.5"
+                  />
+                  <span className="text-slate-500">{isZh ? '日' : 'days'}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProfile({
+                        ...profile,
+                        patrolGates: { ...profile.patrolGates, extraSalaryTiers: (profile.patrolGates.extraSalaryTiers ?? []).filter((_, j) => j !== i) }
+                      })
+                    }
+                    title={isZh ? '刪除' : 'Remove'}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() =>
+                setProfile({
+                  ...profile,
+                  patrolGates: { ...profile.patrolGates, extraSalaryTiers: [...(profile.patrolGates.extraSalaryTiers ?? []), { minMonthly: '', minLeaveDays: '' }] }
+                })
+              }
+              className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
+            >
+              {isZh ? '+ 加一個組合' : '+ Add a combination'}
+            </button>
+            <p className="mt-2 text-[11px] text-slate-500">
+              {isZh
+                ? '例如「月薪 60K 配 20 日年假，或 62K 配 15 日年假」。職位未寫明薪酬或年假時會標示為「未知」，不會當作符合。'
+                : 'e.g. "60K with 20 days\' leave, or 62K with 15 days". A job that does not state pay or leave is marked unknown, never a pass.'}
+            </p>
+          </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
               {isZh ? '排除職稱（逗號分隔）' : 'Excluded Job Titles (comma-separated)'}

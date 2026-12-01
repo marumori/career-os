@@ -1,3 +1,4 @@
+import { describeSalaryGate } from '../gates/salaryGate';
 import { CareerProfile, CvVersion, JobEvaluation, JobEvaluationDecision, JobEvaluationDimension, JobEvaluationGap, Opportunity } from '../../types';
 
 /**
@@ -80,8 +81,7 @@ Evaluate whether this candidate should apply to this job. ${outLang}
 ### Candidate goals / 候選人方向
 - Target roles: ${profile.targetRoles || '(infer from CV)'}
 - Preferred location: ${profile.preferredLocation || '—'}
-- Minimum monthly salary (HKD): ${gates.minSalaryHkd || '—'}
-- Minimum annual leave (days): ${gates.minAnnualLeaveDays || '—'}
+- Pay / leave gate (any one combination is enough): ${describeSalaryGate(gates, false)}
 - Titles to exclude: ${gates.excludedTitles || '—'}
 
 ### Job / 職位

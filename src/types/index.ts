@@ -264,6 +264,34 @@ export interface PatrolGates {
   excludedConditions: string;
   permanentOnly: boolean;
   maxDaysPosted: number;
+  /**
+   * Other pay / leave combinations that also pass, besides the one above
+   * (e.g. a higher salary with fewer leave days). Any one combination passing is enough.
+   */
+  extraSalaryTiers?: SalaryTier[];
+}
+
+export interface SalaryTier {
+  /** Minimum monthly salary, as typed (e.g. "62000"). */
+  minMonthly: string;
+  /** Minimum annual leave days for this combination; blank = any. */
+  minLeaveDays: string;
+}
+
+/** Where the user's AI patrol should look for new jobs. Synced with the profile. */
+export interface PatrolSearchConfig {
+  /** One search per line, written as the job site expects (quotes, OR). */
+  keywordGroups: string;
+  /** How many results to look at for each search, at least. */
+  resultsPerGroup: number;
+  /** Recruitment agencies whose own job sites are checked (one per line or comma separated). */
+  agencySites: string;
+  /** Employers whose careers sites are checked (one per line or comma separated). */
+  companySites: string;
+  /** Other job boards to search (e.g. JobsDB, Indeed). */
+  jobBoards: string;
+  /** Allow a general web search as a supplement only. */
+  webSearchSupplement: boolean;
 }
 
 export interface CareerProfile {
@@ -276,6 +304,8 @@ export interface CareerProfile {
   cvRawText: string;
   atsKeywords: AtsKeyword[];
   patrolGates: PatrolGates;
+  /** Where the AI patrol searches for jobs. Optional for older saved profiles. */
+  patrolSearch?: PatrolSearchConfig;
   /** Extra ATS terms for this user's field (comma separated). */
   customAtsTerms?: string;
   /** Text of the user's LinkedIn "Save to PDF" export, as Markdown (optional). */
@@ -318,8 +348,12 @@ export interface AtsFitEvaluation {
   missingKeywords: string[];
   benchmarkTags: string[];
   exclusionReasons: string[];
+  /** Pay check against the salary gate: unknown when the posting does not say enough. */
+  salaryGate?: SalaryGateResult;
   rationale: string;
 }
+
+export type SalaryGateResult = 'pass' | 'below' | 'unknown' | 'not-set';
 
 export interface PatrolLogEntry {
   runAtHk: string;
