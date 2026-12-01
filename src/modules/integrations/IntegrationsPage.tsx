@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Table2
 } from 'lucide-react';
+import { ImportTrackerPanel } from './ImportTrackerPanel';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { downloadText } from '../../components/CopyButton';
 import { confirmSheet } from '../../components/Feedback';
@@ -395,6 +396,8 @@ export const IntegrationsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <ImportTrackerPanel />
     </div>
   );
 };

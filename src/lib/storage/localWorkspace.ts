@@ -343,13 +343,14 @@ export const localWorkspace = {
   },
 
   createApplication(
-    input: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deletedAt'>
+    input: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deletedAt'> & { lastActivityAt?: string }
   ): Application {
     const now = new Date().toISOString();
     const record: Application = {
       ...input,
       id: generateRecordId('APP'),
-      lastActivityAt: now,
+      // An import can carry the date of the last news; anything typed today starts now.
+      lastActivityAt: input.lastActivityAt || now,
       createdAt: now,
       updatedAt: now,
       deletedAt: null

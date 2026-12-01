@@ -123,7 +123,7 @@ async function ensureWorkspaceTabs(spreadsheetId: string): Promise<SheetMeta> {
   let meta = await readMeta(spreadsheetId);
   if (meta.tabs.has(SHEET_TABS.tracker) && !meta.tabs.has(SHEET_TABS.system)) {
     throw new Error(
-      'This Google Sheet already has its own "Tracker" tab that Career OS did not create. To keep it safe, Career OS will not write to it. Create a new Career OS sheet instead (your AI patrol can still read your old sheet).'
+      'This Google Sheet already has its own "Tracker" tab that Career OS did not create. To keep it safe, Career OS will not write to it. Create a new Career OS sheet instead, then use "Bring in a tracker you already keep" on the Google page to copy your rows in (your old sheet is only read).'
     );
   }
   const order = Object.values(SHEET_TABS);
@@ -1163,5 +1163,26 @@ export async function writeWorkspaceToSheets(
     careerEvidenceCount: live(data.careerEvidence).length,
     evidenceInboxCount: updates.length,
     syncedAt
+  };
+}
+
+// ---------------------------------------------------------- import (read only)
+
+/**
+ * Reads every tab of a spreadsheet the user picked, for a one-off import into
+ * Career OS. Read only: nothing is ever written to that spreadsheet.
+ */
+export async function readSpreadsheetForImport(spreadsheetId: string): Promise<{ title: string; tabs: { name: string; rows: string[][] }[] }> {
+  const meta = await readMeta(spreadsheetId);
+  const names = Array.from(meta.tabs.keys()).filter((n) => n !== SHEET_TABS.system);
+  if (names.length === 0) return { title: meta.title, tabs: [] };
+  const res = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
+    `${SHEETS_API}/${spreadsheetId}/values:batchGet?${names
+      .map((t) => `ranges=${encodeURIComponent(`${q(t)}!A1:AZ2000`)}`)
+      .join('&')}&valueRenderOption=FORMATTED_VALUE`
+  );
+  return {
+    title: meta.title,
+    tabs: names.map((name, i) => ({ name, rows: (res.valueRanges?.[i]?.values ?? []).map((r) => r.map((c) => s(c))) }))
   };
 }

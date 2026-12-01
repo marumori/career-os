@@ -54,9 +54,19 @@ export function questionKey(q: Pick<InterviewQuestion, 'question' | 'interviewId
   return `${q.interviewId || lower(q.source) || lower(q.company)}|${text}`;
 }
 
-export function isDuplicateQuestion(q: Pick<InterviewQuestion, 'question' | 'interviewId' | 'source' | 'company'>, existing: InterviewQuestion[]): boolean {
+export function isDuplicateQuestion(
+  q: Pick<InterviewQuestion, 'question' | 'interviewId' | 'source' | 'company'> & Partial<Pick<InterviewQuestion, 'interviewDate'>>,
+  existing: InterviewQuestion[]
+): boolean {
   const k = questionKey(q);
-  return existing.some((e) => !e.deletedAt && questionKey(e) === k);
+  const text = lower(q.question).replace(/[\s\p{P}]+/gu, '');
+  return existing.some(
+    (e) =>
+      !e.deletedAt &&
+      (questionKey(e) === k ||
+        // Same question at the same company on the same day, however it was recorded.
+        (!!q.interviewDate && e.interviewDate === q.interviewDate && lower(e.company) === lower(q.company) && lower(e.question).replace(/[\s\p{P}]+/gu, '') === text))
+  );
 }
 
 export const QUESTION_EXTRACT_SYSTEM = `You turn a candidate's own interview notes into a question bank.
