@@ -5,7 +5,23 @@ import { label } from '../../lib/i18n/labels';
 import { downloadText } from '../../components/CopyButton';
 import { appendAuditEvent } from '../../lib/audit/auditService';
 import { openApplication } from '../applications/ApplicationDetail';
-import { applicationFacts, breakdown, BreakdownRow, factsToCsv, funnel, headlines, Period, Rate, SMALL_SAMPLE } from '../../lib/insights/insights';
+import {
+  applicationFacts,
+  breakdown,
+  BreakdownRow,
+  Bucket,
+  closeReasons,
+  dataChecks,
+  factsToCsv,
+  funnel,
+  headlines,
+  payVsGate,
+  Period,
+  Rate,
+  SMALL_SAMPLE,
+  weeklyApplications
+} from '../../lib/insights/insights';
+import { describeSalaryGate } from '../../lib/gates/salaryGate';
 
 const pctText = (r: Rate | null | undefined) => (r && r.pct !== null ? `${r.pct}%` : '—');
 
@@ -22,6 +38,17 @@ export const InsightsPage: React.FC = () => {
   const byChannel = useMemo(() => breakdown(facts, (a) => a.applicationChannel), [facts]);
   const cvName = (id?: string) => data.cvVersions.find((c) => c.id === id)?.label ?? L('No CV recorded', '未記錄 CV');
   const byCv = useMemo(() => breakdown(facts, (a) => a.cvVersionId ?? ''), [facts]);
+  const byAgency = useMemo(() => breakdown(facts, (a) => a.agency?.trim() ?? ''), [facts]);
+  const reasons = useMemo(() => closeReasons(facts), [facts]);
+  const weekly = useMemo(() => weeklyApplications(facts), [facts]);
+  const pay = useMemo(() => payVsGate(data, facts), [data, facts]);
+  const checks = useMemo(() => dataChecks(data, facts), [data, facts]);
+  const CHECK: Record<string, [string, string]> = {
+    noNextStep: ['Active, with nothing planned', '進行中但沒有下一步'],
+    noLink: ['No job link', '沒有職位連結'],
+    noInterviewNotes: ['Interview done, no notes', '已面試但未寫筆記'],
+    noCloseReason: ['Closed, no reason written', '已結束但未寫原因']
+  };
   const updateSources = useMemo(() => {
     const m = new Map<string, number>();
     for (const e of activeEvidenceInbox) m.set(e.sourceChannel, (m.get(e.sourceChannel) ?? 0) + 1);
@@ -173,6 +200,91 @@ export const InsightsPage: React.FC = () => {
       <div className="grid gap-4 md:grid-cols-2">
         <BreakdownTable title={L('By application channel', '按申請渠道')} rows={byChannel} name={(k) => label(k, isZh)} />
         <BreakdownTable title={L('By CV version', '按 CV 版本')} rows={byCv} name={(k) => (k === '—' ? L('No CV recorded', '未記錄 CV') : cvName(k))} />
+      </div>
+
+      <BreakdownTable title={L('By recruitment agency', '按顧問公司')} rows={byAgency} name={(k) => (k === '—' ? L('No agency (direct)', '沒有經顧問公司') : k)} />
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-slate-800">{L('Applications per week', '每週申請')}</h2>
+          <div className="mt-3 flex h-24 items-end gap-1.5">
+            {weekly.map((w) => {
+              const top = Math.max(1, ...weekly.map((x) => x.count));
+              return (
+                <button
+                  key={w.key}
+                  type="button"
+                  title={`${w.key}: ${w.count}`}
+                  onClick={() => setDrill({ title: L(`Week of ${w.key}`, `${w.key} 當週`), ids: w.ids })}
+                  className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+                >
+                  <span className="font-mono text-[10px] text-slate-500">{w.count || ''}</span>
+                  <span className="w-full rounded-t bg-indigo-500" style={{ height: `${Math.round((w.count / top) * 100)}%`, minHeight: w.count ? 4 : 1 }} />
+                  <span className="text-[9px] text-slate-400">{w.key.slice(5)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-slate-800">{L('Pay vs your gate', '薪酬對目標')}</h2>
+          <p className="text-[11px] text-slate-400">{describeSalaryGate(data.careerProfile.patrolGates, isZh)}</p>
+          {pay['not-set'].length === n && n > 0 ? (
+            <p className="mt-2 text-xs text-slate-500">{L('Set a salary gate on your career page to see this.', '在「個人職涯與 CV」設定薪酬門檻後即可查看。')}</p>
+          ) : (
+            <ul className="mt-2 space-y-1 text-xs">
+              {(
+                [
+                  ['pass', L('Meets the gate', '達門檻'), 'bg-emerald-500'],
+                  ['unknown', L('Pay or leave not stated', '薪酬或年假未知'), 'bg-amber-400'],
+                  ['below', L('Below the gate', '低於門檻'), 'bg-rose-500']
+                ] as const
+              ).map(([k, name, color]) => (
+                <li key={k}>
+                  <button type="button" onClick={() => setDrill({ title: name, ids: pay[k] })} className="flex w-full items-center gap-2 text-left hover:text-indigo-700">
+                    <span className={`h-2 w-2 rounded-full ${color}`} />
+                    <span className="flex-1">{name}</span>
+                    <span className="font-mono text-slate-600">{pay[k].length}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-slate-800">{L('Why applications ended', '拒絕、撤回原因')}</h2>
+          {reasons.length === 0 ? (
+            <p className="mt-2 text-xs text-slate-500">{L('No rejected or withdrawn applications in this period.', '此期間沒有被拒或撤回的申請。')}</p>
+          ) : (
+            <ul className="mt-2 space-y-1 text-xs">
+              {reasons.map((r: Bucket) => (
+                <li key={r.key}>
+                  <button type="button" onClick={() => setDrill({ title: r.key === '—' ? L('No reason written', '未寫原因') : r.key, ids: r.ids })} className="flex w-full justify-between gap-2 text-left hover:text-indigo-700">
+                    <span>{r.key === '—' ? L('No reason written', '未寫原因') : r.key}</span>
+                    <span className="font-mono text-slate-600">{r.count}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-slate-800">{L('Records to check', '資料待核對')}</h2>
+          <p className="text-[11px] text-slate-400">{L('Tidy these so the numbers above stay right.', '整理以下紀錄，令上面的數字更準確。')}</p>
+          <ul className="mt-2 space-y-1 text-xs">
+            {checks.map((c) => (
+              <li key={c.key}>
+                <button type="button" disabled={!c.ids.length} onClick={() => setDrill({ title: L(CHECK[c.key][0], CHECK[c.key][1]), ids: c.ids })} className="flex w-full justify-between gap-2 text-left hover:text-indigo-700 disabled:text-slate-400">
+                  <span>{L(CHECK[c.key][0], CHECK[c.key][1])}</span>
+                  <span className={`font-mono ${c.ids.length ? 'text-amber-700' : 'text-slate-400'}`}>{c.ids.length}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

@@ -202,6 +202,40 @@ const ApplicationDetail: React.FC<{ id: string; onClose: () => void }> = ({ id, 
             </div>
           </div>
 
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+            <label>
+              <span className="mb-1 block text-slate-500">{L('Recruitment agency (if any)', '顧問公司（如有）')}</span>
+              <input
+                key={`agency-${app.id}`}
+                defaultValue={app.agency ?? ''}
+                onBlur={(e) => e.target.value.trim() !== (app.agency ?? '') && updateApplication(app.id, { agency: e.target.value.trim() || undefined }, false)}
+                placeholder={L('e.g. Michael Page', '例如 Michael Page')}
+                className="min-h-[40px] w-full rounded-lg border border-slate-200 px-2 text-sm"
+              />
+            </label>
+            {['Rejected', 'Withdrawn'].includes(app.status) && (
+              <label>
+                <span className="mb-1 block text-slate-500">{L('Why it ended', '結束原因')}</span>
+                <input
+                  key={`reason-${app.id}`}
+                  list="career-os-close-reasons"
+                  defaultValue={app.closeReason ?? ''}
+                  onBlur={(e) => e.target.value.trim() !== (app.closeReason ?? '') && updateApplication(app.id, { closeReason: e.target.value.trim() || undefined }, false)}
+                  placeholder={L('e.g. Role closed', '例如 職位已關閉')}
+                  className="min-h-[40px] w-full rounded-lg border border-slate-200 px-2 text-sm"
+                />
+                <datalist id="career-os-close-reasons">
+                  {(isZh
+                    ? ['公司拒絕（未有面試）', '面試後被拒', '職位已關閉', '薪酬不符', '自己撤回', 'CV 退信']
+                    : ['Rejected before interview', 'Rejected after interview', 'Role closed', 'Pay did not fit', 'I withdrew', 'CV bounced']
+                  ).map((r) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
+              </label>
+            )}
+          </div>
+
           {linked.job && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
               <Link2 className="h-3.5 w-3.5 text-slate-400" />

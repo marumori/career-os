@@ -118,6 +118,10 @@ export interface Application {
   notes?: string;
   /** "none": never remind me to follow up. "combined": followed up together with another application. */
   followUpMode?: FollowUpMode;
+  /** Recruitment agency handling it, if any. */
+  agency?: string;
+  /** Why it ended (rejected, withdrawn, role closed, bounced…). */
+  closeReason?: string;
   lastActivityAt: string;
   createdAt: string;
   updatedAt: string;

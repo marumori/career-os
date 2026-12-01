@@ -57,7 +57,7 @@ export const SHEET_HEADERS = {
   tracker: [
     'ID', 'Company', 'Job Title', 'Status', 'Next Step', 'Next Step Date', 'Applied Date',
     'Last Update', 'Days Since Update', 'Channel', 'Contact', 'Location', 'Salary (HK$/月)',
-    'Fit', 'Job Link', 'Notes'
+    'Fit', 'Job Link', 'Notes', 'Agency', 'Close Reason'
   ],
   toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added', 'Score', 'Score Reason'],
   updates: ['ID', 'Received', 'Source', 'From', 'Subject', 'Company', 'Role', 'Suggested Status', 'Matched ID', 'Review', 'Excerpt'],
@@ -338,7 +338,8 @@ function trackerRow(a: Application, d: WorkspaceData): Row {
   return [
     a.id, a.company, a.jobTitle, a.status, s(next?.title), day(next?.dueDate), day(a.appliedDate),
     day(a.lastActivityAt), '', a.applicationChannel, contactFor(a.id, d.contacts ?? []), s(opp?.location),
-    s(opp?.salaryRange), opp?.atsFitScore !== undefined ? String(opp.atsFitScore) : '', s(opp?.canonicalUrl), s(a.notes)
+    s(opp?.salaryRange), opp?.atsFitScore !== undefined ? String(opp.atsFitScore) : '', s(opp?.canonicalUrl), s(a.notes),
+    s(a.agency), s(a.closeReason)
   ];
 }
 
@@ -701,6 +702,8 @@ export async function readSheetChanges(
         applicationMethod: 'Other',
         evidenceSource: 'Google Sheet',
         notes: r['Notes'] || undefined,
+        agency: r['Agency'] || undefined,
+        closeReason: r['Close Reason'] || undefined,
         lastActivityAt: toIso(r['Last Update'], now),
         createdAt: now,
         updatedAt: now,
@@ -717,6 +720,8 @@ export async function readSheetChanges(
       if (changed(row, prevRow, 6) && r['Applied Date']) patch.appliedDate = r['Applied Date'];
       if (changed(row, prevRow, 9)) patch.applicationChannel = r['Channel'];
       if (changed(row, prevRow, 15)) patch.notes = r['Notes'] || undefined;
+      if (changed(row, prevRow, 16)) patch.agency = r['Agency'] || undefined;
+      if (changed(row, prevRow, 17)) patch.closeReason = r['Close Reason'] || undefined;
       if (Object.keys(patch).length) {
         if (patch.status && patch.status !== app.status) {
           historyAdds.push([today, app.id, app.company, app.status, patch.status, 'Google Sheet', 'Edited in sheet']);
