@@ -24,6 +24,7 @@ import {
   ContactRecord,
   CvVersion,
   EvidenceInboxItem,
+  InterviewQuestion,
   InterviewRecord,
   Opportunity,
   SyncResult,
@@ -31,6 +32,7 @@ import {
   WorkspaceSettings
 } from '../../types';
 import { generateRecordId, stableRecordId } from '../ids/idGenerator';
+import { ASSESSMENTS, isDuplicateQuestion, normaliseAssessment, normaliseType, QUESTION_TYPES } from '../questions/questions';
 import { getValidAccessToken, saveGoogleConnection } from './oauth';
 import { pullWorkspaceFromSheets as readLegacyWorkspace } from './sheetsLegacy';
 export { appendPatrolLogToSheets } from './sheetsLegacy';
@@ -44,6 +46,7 @@ export const SHEET_TABS = {
   toApply: 'To Apply',
   updates: 'Updates',
   interviews: 'Interviews',
+  questions: 'Question Bank',
   history: 'Status History',
   patrol: 'Patrol Log',
   audit: 'Audit Log',
@@ -54,11 +57,12 @@ export const SHEET_HEADERS = {
   tracker: [
     'ID', 'Company', 'Job Title', 'Status', 'Next Step', 'Next Step Date', 'Applied Date',
     'Last Update', 'Days Since Update', 'Channel', 'Contact', 'Location', 'Salary (HK$/月)',
-    'Fit', 'Job Link', 'Notes'
+    'Fit', 'Job Link', 'Notes', 'Agency', 'Close Reason'
   ],
-  toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added'],
+  toApply: ['ID', 'Priority', 'Job Title', 'Company', 'Location', 'Fit', 'Salary', 'Job Link', 'Gap / Note', 'Decision', 'Added', 'Score', 'Score Reason'],
   updates: ['ID', 'Received', 'Source', 'From', 'Subject', 'Company', 'Role', 'Suggested Status', 'Matched ID', 'Review', 'Excerpt'],
   interviews: ['ID', 'Application ID', 'Company', 'Job Title', 'Round', 'Type', 'Date', 'Status', 'Notes / Feedback'],
+  questions: ['Added At', 'ID', 'Company', 'Interview Date', 'Question', 'Type', 'How I Answered', 'Assessment', 'Better Answer', 'Source'],
   history: ['Date', 'ID', 'Company', 'From', 'To', 'Source', 'Detail'],
   patrol: ['Run At', 'Result', 'Checked', 'Not Checked', 'Changes', 'Summary'],
   audit: ['Audit ID', 'Time', 'Actor', 'Type', 'Action', 'Module', 'Record ID', 'Result', 'Error', 'Before', 'After', 'Correlation'],
@@ -119,7 +123,7 @@ async function ensureWorkspaceTabs(spreadsheetId: string): Promise<SheetMeta> {
   let meta = await readMeta(spreadsheetId);
   if (meta.tabs.has(SHEET_TABS.tracker) && !meta.tabs.has(SHEET_TABS.system)) {
     throw new Error(
-      'This Google Sheet already has its own "Tracker" tab that Career OS did not create. To keep it safe, Career OS will not write to it. Create a new Career OS sheet instead (your AI patrol can still read your old sheet).'
+      'This Google Sheet already has its own "Tracker" tab that Career OS did not create. To keep it safe, Career OS will not write to it. Create a new Career OS sheet instead, then use "Bring in a tracker you already keep" on the Google page to copy your rows in (your old sheet is only read).'
     );
   }
   const order = Object.values(SHEET_TABS);
@@ -175,6 +179,10 @@ async function formatNewTabs(spreadsheetId: string, meta: SheetMeta, added: stri
   };
   for (const t of added) if (t !== SHEET_TABS.dashboard && t !== SHEET_TABS.system) headerFmt(t);
   if (added.includes(SHEET_TABS.toApply)) dropdown(SHEET_TABS.toApply, 9, DECISIONS);
+  if (added.includes(SHEET_TABS.questions)) {
+    dropdown(SHEET_TABS.questions, 5, QUESTION_TYPES);
+    dropdown(SHEET_TABS.questions, 7, ASSESSMENTS);
+  }
   if (added.includes(SHEET_TABS.updates)) {
     dropdown(SHEET_TABS.updates, 2, UPDATE_SOURCES);
     dropdown(SHEET_TABS.updates, 9, REVIEW_STATES);
@@ -330,8 +338,13 @@ function trackerRow(a: Application, d: WorkspaceData): Row {
   return [
     a.id, a.company, a.jobTitle, a.status, s(next?.title), day(next?.dueDate), day(a.appliedDate),
     day(a.lastActivityAt), '', a.applicationChannel, contactFor(a.id, d.contacts ?? []), s(opp?.location),
-    s(opp?.salaryRange), opp?.atsFitScore !== undefined ? String(opp.atsFitScore) : '', s(opp?.canonicalUrl), s(a.notes)
+    s(opp?.salaryRange), opp?.atsFitScore !== undefined ? String(opp.atsFitScore) : '', s(opp?.canonicalUrl), s(a.notes),
+    s(a.agency), s(a.closeReason)
   ];
+}
+
+function questionRow(x: InterviewQuestion): Row {
+  return [day(x.createdAt), x.id, x.company, s(x.interviewDate), x.question, x.type, s(x.howIAnswered), x.assessment, s(x.betterAnswer), s(x.source)];
 }
 
 function toApplyRow(o: Opportunity): Row {
@@ -339,7 +352,8 @@ function toApplyRow(o: Opportunity): Row {
   return [
     o.id, priorityFromFit(o.atsFitScore), o.jobTitle, o.company, o.location,
     o.atsFitScore !== undefined ? String(o.atsFitScore) : '', s(o.salaryRange), s(o.canonicalUrl),
-    s(o.notes) || (gaps ? `Gaps: ${gaps}` : ''), o.status === 'Interested' ? 'Shortlist' : '', day(o.createdAt)
+    s(o.notes) || (gaps ? `Gaps: ${gaps}` : ''), o.status === 'Interested' ? 'Shortlist' : '', day(o.createdAt),
+    o.score !== undefined ? String(o.score) : '', s(o.scoreReason)
   ];
 }
 
@@ -446,7 +460,7 @@ function dashboardValues(active: string[], quietDays = 14): Row[] {
     ['Withdrawn', `=COUNTIF(${T}!D2:D,"Withdrawn")`, '你主動撤回 · you withdrew'],
     ['Response rate', `=IFERROR(TEXT((${total}-COUNTIF(${T}!D2:D,"Applied")-COUNTIF(${T}!D2:D,"Withdrawn"))/${total},"0%"),"—")`, '公司有回覆的申請 ÷ Total（不計 Applied 及 Withdrawn）· replied ÷ all'],
     ['Follow-ups due', `=SUMPRODUCT((${T}!F2:F<>"")*(${T}!F2:F<=TEXT(TODAY(),"yyyy-mm-dd")))`, '下一步日期已到 · next step due'],
-    [`Quiet ≥ ${quietDays} days`, `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=${quietDays})*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Screening"},0)))`, `超過 ${quietDays} 日沒有更新 · no news for ${quietDays}+ days`],
+    [`Quiet ≥ ${quietDays} days`, `=SUMPRODUCT((${T}!I2:I<>"")*(N(+${T}!I2:I)>=${quietDays})*ISNUMBER(MATCH(${T}!D2:D,{"Applied","Viewed","Screening"},0)))`, `超過 ${quietDays} 日沒有更新 · no news for ${quietDays}+ days`],
     ['To review', `=COUNTA(${A}!C2:C)`, 'To Apply 待決定 · jobs waiting for a decision'],
     ['New updates', `=COUNTIFS(${U}!E2:E,"<>",${U}!J2:J,"<>Applied",${U}!J2:J,"<>Dismissed")`, 'Updates 未處理 · updates to review']
   ];
@@ -465,6 +479,7 @@ export interface Snapshot {
   careerEvidence?: WorkspaceData['careerEvidence'];
   evidenceInbox?: EvidenceInboxItem[];
   cvVersions?: CvVersion[];
+  questions?: InterviewQuestion[];
   careerProfile?: CareerProfile;
   settings?: WorkspaceSettings;
   /** The exact row values Career OS last wrote, keyed by tab then record id. */
@@ -506,7 +521,7 @@ function parseSnapshot(rows: Row[] | undefined): Snapshot | null {
 // ------------------------------------------------- change detection
 
 /** Tabs that people or their AI patrol edit by hand. */
-const EDITABLE_TABS = [SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews] as const;
+const EDITABLE_TABS = [SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.questions] as const;
 
 /** Thrown when the sheet changed between Career OS reading it and writing it back. Sync again. */
 export class SheetChangedError extends Error {
@@ -534,6 +549,7 @@ export interface SheetChanges {
   careerEvidence: WorkspaceData['careerEvidence'];
   evidenceInbox: EvidenceInboxItem[];
   cvVersions: CvVersion[];
+  questions: InterviewQuestion[];
   careerProfile: CareerProfile | null;
   settings: Partial<WorkspaceSettings> | null;
   /** Rows edited or added in the sheet itself (by you or your AI patrol). */
@@ -562,6 +578,12 @@ function rowsToRecords(values: Row[] | undefined): Record<string, string>[] {
 }
 
 const changed = (row: Row, last: Row | undefined, idx: number) => !last || s(row[idx]) !== s(last[idx]);
+
+/** A whole 1-5 To Apply score, or undefined for blank / not a number. */
+function scoreNumber(v: string | undefined): number | undefined {
+  const n = parseFloat(String(v ?? '').replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(5, Math.round(n))) : undefined;
+}
 
 function fitNumber(v: string): number | undefined {
   const n = parseFloat(v.replace(/[^\d.]/g, ''));
@@ -616,12 +638,12 @@ export async function readSheetChanges(
   reconcile?: (snapshot: Snapshot) => WorkspaceData | void
 ): Promise<SheetChanges> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
-  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history, SHEET_TABS.audit];
+  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history, SHEET_TABS.audit, SHEET_TABS.questions];
   const query = tabs.map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`).join('&');
   const res = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
     `${SHEETS_API}/${spreadsheetId}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE`
   );
-  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV] = (res.valueRanges ?? []).map((r) => r.values);
+  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV, questionsV] = (res.valueRanges ?? []).map((r) => r.values);
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
 
@@ -653,8 +675,9 @@ export async function readSheetChanges(
   const acts = pick(local.actions, snap.actions);
   const ints = pick(local.interviews ?? [], snap.interviews);
   const upds = pick(local.evidenceInbox ?? [], snap.evidenceInbox);
+  const qsts = pick(local.questions ?? [], snap.questions);
 
-  const touched = { opp: new Set<string>(), app: new Set<string>(), act: new Set<string>(), int: new Set<string>(), upd: new Set<string>() };
+  const touched = { opp: new Set<string>(), app: new Set<string>(), act: new Set<string>(), int: new Set<string>(), upd: new Set<string>(), qst: new Set<string>() };
   const statuses = local.settings.applicationStatuses;
   const newUpdates: EvidenceInboxItem[] = [];
   const historyAdds: Row[] = [];
@@ -679,6 +702,8 @@ export async function readSheetChanges(
         applicationMethod: 'Other',
         evidenceSource: 'Google Sheet',
         notes: r['Notes'] || undefined,
+        agency: r['Agency'] || undefined,
+        closeReason: r['Close Reason'] || undefined,
         lastActivityAt: toIso(r['Last Update'], now),
         createdAt: now,
         updatedAt: now,
@@ -695,6 +720,8 @@ export async function readSheetChanges(
       if (changed(row, prevRow, 6) && r['Applied Date']) patch.appliedDate = r['Applied Date'];
       if (changed(row, prevRow, 9)) patch.applicationChannel = r['Channel'];
       if (changed(row, prevRow, 15)) patch.notes = r['Notes'] || undefined;
+      if (changed(row, prevRow, 16)) patch.agency = r['Agency'] || undefined;
+      if (changed(row, prevRow, 17)) patch.closeReason = r['Close Reason'] || undefined;
       if (Object.keys(patch).length) {
         if (patch.status && patch.status !== app.status) {
           historyAdds.push([today, app.id, app.company, app.status, patch.status, 'Google Sheet', 'Edited in sheet']);
@@ -770,6 +797,8 @@ export async function readSheetChanges(
         status: 'Evaluating',
         notes: r['Gap / Note'] || undefined,
         atsFitScore: fitNumber(r['Fit']),
+        score: scoreNumber(r['Score']),
+        scoreReason: r['Score Reason'] || undefined,
         createdAt: now,
         updatedAt: now,
         deletedAt: null
@@ -785,6 +814,8 @@ export async function readSheetChanges(
       if (changed(row, prevRow, 6)) patch.salaryRange = r['Salary'] || undefined;
       if (changed(row, prevRow, 7)) patch.canonicalUrl = r['Job Link'] || undefined;
       if (changed(row, prevRow, 8)) patch.notes = r['Gap / Note'] || undefined;
+      if (changed(row, prevRow, 11)) patch.score = scoreNumber(r['Score']);
+      if (changed(row, prevRow, 12)) patch.scoreReason = r['Score Reason'] || undefined;
       if (Object.keys(patch).length) {
         opp = { ...opp, ...patch, updatedAt: now };
         opps.set(opp.id, opp);
@@ -901,8 +932,53 @@ export async function readSheetChanges(
     }
   }
 
+  // --- Question Bank (the AI patrol appends rows with a blank ID)
+  const QH = SHEET_HEADERS.questions;
+  for (const r of rowsToRecords(questionsV)) {
+    const row = QH.map((h) => r[h] ?? '');
+    if (!r['Question']) continue;
+    const id = r['ID'] || stableRecordId('QST', ['questions', r['Company'], r['Interview Date'], r['Question'], r['Source']]);
+    const existing = qsts.get(id);
+    const prevRow = last.questions?.[id];
+    if (!existing) {
+      const iv = Array.from(ints.values()).find((i) => !i.deletedAt && (r['Source'] || '').includes(i.id));
+      const rec: InterviewQuestion = {
+        id: /^QST-/.test(id) ? id : stableRecordId('QST', ['questions', r['Company'], r['Interview Date'], r['Question'], r['Source']]),
+        interviewId: iv?.id,
+        applicationId: iv?.linkedApplicationId,
+        company: r['Company'] || s(iv?.company),
+        interviewDate: r['Interview Date'] || (iv ? iv.scheduledAt.slice(0, 10) : ''),
+        question: r['Question'],
+        type: normaliseType(r['Type']),
+        howIAnswered: r['How I Answered'] || '',
+        assessment: normaliseAssessment(r['Assessment']),
+        betterAnswer: r['Better Answer'] || '',
+        source: r['Source'] || 'Google Sheet',
+        createdAt: toIso(r['Added At'], now),
+        updatedAt: now,
+        deletedAt: null
+      };
+      if (isDuplicateQuestion(rec, Array.from(qsts.values()))) continue;
+      qsts.set(rec.id, rec);
+      touched.qst.add(rec.id);
+    } else if (prevRow) {
+      const patch: Partial<InterviewQuestion> = {};
+      if (changed(row, prevRow, 2)) patch.company = r['Company'];
+      if (changed(row, prevRow, 3)) patch.interviewDate = r['Interview Date'];
+      if (changed(row, prevRow, 4)) patch.question = r['Question'];
+      if (changed(row, prevRow, 5)) patch.type = normaliseType(r['Type']);
+      if (changed(row, prevRow, 6)) patch.howIAnswered = r['How I Answered'] || '';
+      if (changed(row, prevRow, 7)) patch.assessment = normaliseAssessment(r['Assessment']);
+      if (changed(row, prevRow, 8)) patch.betterAnswer = r['Better Answer'] || '';
+      if (Object.keys(patch).length) {
+        qsts.set(existing.id, { ...existing, ...patch, updatedAt: now });
+        touched.qst.add(existing.id);
+      }
+    }
+  }
+
   const pickTouched = <T extends { id: string }>(m: Map<string, T>, ids: Set<string>) => Array.from(m.values()).filter((x) => ids.has(x.id));
-  const sheetEdits = touched.app.size + touched.opp.size + touched.act.size + touched.int.size + touched.upd.size;
+  const sheetEdits = touched.app.size + touched.opp.size + touched.act.size + touched.int.size + touched.upd.size + touched.qst.size;
 
   return {
     // Snapshot records (for a new device) plus everything edited in the sheet.
@@ -914,13 +990,14 @@ export async function readSheetChanges(
     careerEvidence: snap.careerEvidence ?? [],
     evidenceInbox: [...(snap.evidenceInbox ?? []), ...pickTouched(upds, touched.upd)],
     cvVersions: snap.cvVersions ?? [],
+    questions: [...(snap.questions ?? []), ...pickTouched(qsts, touched.qst)],
     careerProfile: snap.careerProfile ?? null,
     settings: snap.settings ?? null,
     sheetEdits,
     newUpdates,
     history: [...rowsToRecords(historyV).map((r) => SHEET_HEADERS.history.map((h) => r[h] ?? '')), ...historyAdds],
     syncedAt: now,
-    fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV]),
+    fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV, questionsV]),
     audit: auditFromRows(auditV)
   };
 }
@@ -951,6 +1028,9 @@ export async function writeWorkspaceToSheets(
   const toApplyRows = toApply.map(toApplyRow);
   const updateRows = updates.map(updatesRow);
   const interviewRows = interviews.map(interviewRow);
+  const questionRows = live(data.questions)
+    .sort((a, b) => b.interviewDate.localeCompare(a.interviewDate) || b.createdAt.localeCompare(a.createdAt))
+    .map(questionRow);
 
   // Status History: keep every row already there (AI-written included), add ours, de-duplicate.
   const seen = new Set<string>();
@@ -973,13 +1053,16 @@ export async function writeWorkspaceToSheets(
     careerEvidence: data.careerEvidence,
     evidenceInbox: data.evidenceInbox,
     cvVersions: data.cvVersions,
+    questions: data.questions ?? [],
     careerProfile: data.careerProfile,
     settings: data.settings,
     lastRows: {
       tracker: byId(trackerRows),
       toApply: byId(toApplyRows),
       updates: byId(updateRows),
-      interviews: byId(interviewRows)
+      interviews: byId(interviewRows),
+      // Question rows are keyed by ID in column B.
+      questions: Object.fromEntries(questionRows.map((r) => [r[1], r]))
     }
   };
 
@@ -1034,6 +1117,7 @@ export async function writeWorkspaceToSheets(
         { range: `${q(T.toApply)}!A1`, values: padded(T.toApply, [SHEET_HEADERS.toApply, ...toApplyRows]) },
         { range: `${q(T.updates)}!A1`, values: padded(T.updates, [SHEET_HEADERS.updates, ...updateRows]) },
         { range: `${q(T.interviews)}!A1`, values: padded(T.interviews, [SHEET_HEADERS.interviews, ...interviewRows]) },
+        { range: `${q(T.questions)}!A1`, values: padded(T.questions, [SHEET_HEADERS.questions, ...questionRows]) },
         { range: `${q(T.history)}!A1`, values: padded(T.history, [SHEET_HEADERS.history, ...historyRows]) },
         { range: `${q(T.patrol)}!A1`, values: [SHEET_HEADERS.patrol] },
         { range: `${q(T.system)}!A1`, values: padded(T.system, snapshotRows(snap)) },
@@ -1079,5 +1163,26 @@ export async function writeWorkspaceToSheets(
     careerEvidenceCount: live(data.careerEvidence).length,
     evidenceInboxCount: updates.length,
     syncedAt
+  };
+}
+
+// ---------------------------------------------------------- import (read only)
+
+/**
+ * Reads every tab of a spreadsheet the user picked, for a one-off import into
+ * Career OS. Read only: nothing is ever written to that spreadsheet.
+ */
+export async function readSpreadsheetForImport(spreadsheetId: string): Promise<{ title: string; tabs: { name: string; rows: string[][] }[] }> {
+  const meta = await readMeta(spreadsheetId);
+  const names = Array.from(meta.tabs.keys()).filter((n) => n !== SHEET_TABS.system);
+  if (names.length === 0) return { title: meta.title, tabs: [] };
+  const res = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
+    `${SHEETS_API}/${spreadsheetId}/values:batchGet?${names
+      .map((t) => `ranges=${encodeURIComponent(`${q(t)}!A1:AZ2000`)}`)
+      .join('&')}&valueRenderOption=FORMATTED_VALUE`
+  );
+  return {
+    title: meta.title,
+    tabs: names.map((name, i) => ({ name, rows: (res.valueRanges?.[i]?.values ?? []).map((r) => r.map((c) => s(c))) }))
   };
 }

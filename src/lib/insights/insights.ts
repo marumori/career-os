@@ -1,4 +1,5 @@
-import { Application, WorkspaceData } from '../../types';
+import { Application, SalaryGateResult, WorkspaceData } from '../../types';
+import { checkSalaryGate, payForGate } from '../gates/salaryGate';
 
 /**
  * Job-search numbers with one rule: every stage is a subset of the stage
@@ -91,7 +92,7 @@ export function headlines(data: WorkspaceData, facts: AppFacts[]): Headline[] {
   const urgent = data.settings.followUpUrgencyDays.urgent || 14;
   const due = data.actions.filter((a) => !a.deletedAt && a.status !== 'Completed' && a.dueDate <= today);
   const quiet = facts.filter(
-    (f) => ['Applied', 'Screening'].includes(f.app.status) && (Date.now() - new Date(f.app.lastActivityAt).getTime()) / 86_400_000 >= urgent
+    (f) => ['Applied', 'Viewed', 'Screening'].includes(f.app.status) && (Date.now() - new Date(f.app.lastActivityAt).getTime()) / 86_400_000 >= urgent
   );
   const pick = (fn: (f: AppFacts) => boolean) => facts.filter(fn).map((f) => f.app.id);
   return [
@@ -140,4 +141,101 @@ export function factsToCsv(facts: AppFacts[], cvLabel: (id?: string) => string):
       .join(',')
   );
   return [head.join(','), ...rows].join('\n');
+}
+
+// ------------------------------------------------------------ more views
+
+const CLOSED = ['Rejected', 'Withdrawn'];
+
+export interface Bucket {
+  key: string;
+  count: number;
+  ids: string[];
+}
+
+const bucketsOf = (items: { key: string; id: string }[]): Bucket[] => {
+  const m = new Map<string, string[]>();
+  for (const { key, id } of items) m.set(key, [...(m.get(key) ?? []), id]);
+  return Array.from(m.entries())
+    .map(([key, ids]) => ({ key, count: ids.length, ids }))
+    .sort((a, b) => b.count - a.count);
+};
+
+/** Why applications ended. "—" collects the ones with no reason written. */
+export function closeReasons(facts: AppFacts[]): Bucket[] {
+  return bucketsOf(
+    facts
+      .filter((f) => CLOSED.includes(f.app.status))
+      .map((f) => ({ key: f.app.closeReason?.trim() || '—', id: f.app.id }))
+  );
+}
+
+/** Applications per week (Monday start), oldest first, for the last `weeks` weeks. */
+export function weeklyApplications(facts: AppFacts[], weeks = 8, now = new Date()): Bucket[] {
+  const monday = (d: Date) => {
+    const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+    return x.toISOString().slice(0, 10);
+  };
+  const out: Bucket[] = [];
+  const start = new Date(monday(now));
+  for (let i = weeks - 1; i >= 0; i--) {
+    const w = new Date(start.getTime() - i * 7 * 86_400_000).toISOString().slice(0, 10);
+    out.push({ key: w, count: 0, ids: [] });
+  }
+  for (const f of facts) {
+    const d = (f.app.appliedDate || f.app.createdAt).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const b = out.find((x) => x.key === monday(new Date(`${d}T12:00:00Z`)));
+    if (b) {
+      b.count++;
+      b.ids.push(f.app.id);
+    }
+  }
+  return out;
+}
+
+export interface DataCheck {
+  key: 'noNextStep' | 'noLink' | 'noInterviewNotes' | 'noCloseReason';
+  ids: string[];
+}
+
+/** Records worth tidying, so the numbers above stay trustworthy. */
+export function dataChecks(data: WorkspaceData, facts: AppFacts[], today = new Date().toISOString().slice(0, 10)): DataCheck[] {
+  const planned = new Set(data.actions.filter((a) => !a.deletedAt && a.status !== 'Completed').map((a) => a.linkedRecordId));
+  const active = facts.filter((f) => !['Rejected', 'Withdrawn', 'Accepted'].includes(f.app.status));
+  const jobs = new Map(data.opportunities.filter((o) => !o.deletedAt).map((o) => [o.id, o]));
+  return [
+    {
+      key: 'noNextStep',
+      ids: active.filter((f) => !planned.has(f.app.id) && (!f.app.followUpMode || f.app.followUpMode === 'normal')).map((f) => f.app.id)
+    },
+    { key: 'noLink', ids: facts.filter((f) => !jobs.get(f.app.linkedOpportunityId ?? '')?.canonicalUrl).map((f) => f.app.id) },
+    {
+      key: 'noInterviewNotes',
+      ids: Array.from(
+        new Set(
+          data.interviews
+            .filter((i) => !i.deletedAt && i.status !== 'Cancelled' && i.scheduledAt.slice(0, 10) < today && !i.postNotes?.trim() && i.linkedApplicationId)
+            .map((i) => i.linkedApplicationId as string)
+        )
+      )
+    },
+    { key: 'noCloseReason', ids: facts.filter((f) => CLOSED.includes(f.app.status) && !f.app.closeReason?.trim()).map((f) => f.app.id) }
+  ];
+}
+
+/**
+ * How the pay of the jobs behind your applications compares with your salary gate.
+ * "unknown" when the job does not say enough; never guessed.
+ */
+export function payVsGate(data: WorkspaceData, facts: AppFacts[]): Record<SalaryGateResult, string[]> {
+  const out: Record<SalaryGateResult, string[]> = { pass: [], below: [], unknown: [], 'not-set': [] };
+  const jobs = new Map(data.opportunities.map((o) => [o.id, o]));
+  for (const f of facts) {
+    const job = jobs.get(f.app.linkedOpportunityId ?? '');
+    const res = checkSalaryGate(data.careerProfile.patrolGates, payForGate(data.careerProfile.patrolGates, job?.salaryRange, job?.jobDescription ?? ''));
+    out[res].push(f.app.id);
+  }
+  return out;
 }

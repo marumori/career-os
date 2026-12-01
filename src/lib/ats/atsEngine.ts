@@ -1,4 +1,4 @@
-import { checkSalaryGate, parsePay } from '../gates/salaryGate';
+import { checkSalaryGate, payForGate } from '../gates/salaryGate';
 import {
   AtsFitEvaluation,
   AtsKeyword,
@@ -432,7 +432,7 @@ export function evaluateJobAtsFit(
     }
   }
 
-  const salaryGate = checkSalaryGate(gates, parsePay(job.salaryRange, job.descriptionSnippet ?? ''));
+  const salaryGate = checkSalaryGate(gates, payForGate(gates, job.salaryRange, job.descriptionSnippet ?? ''));
   if (salaryGate === 'below') {
     exclusionReasons.push('Below salary gate');
   }

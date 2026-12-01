@@ -5,7 +5,7 @@ import { label } from '../../lib/i18n/labels';
 import { downloadText } from '../../components/CopyButton';
 import { toast } from '../../components/Feedback';
 import { icsFileName, interviewToIcs } from '../../lib/calendar/ics';
-import { InterviewRecord } from '../../types';
+import { FollowUpMode, InterviewRecord } from '../../types';
 
 export const OPEN_APPLICATION_EVENT = 'career-os:open-application';
 
@@ -202,6 +202,40 @@ const ApplicationDetail: React.FC<{ id: string; onClose: () => void }> = ({ id, 
             </div>
           </div>
 
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+            <label>
+              <span className="mb-1 block text-slate-500">{L('Recruitment agency (if any)', '顧問公司（如有）')}</span>
+              <input
+                key={`agency-${app.id}`}
+                defaultValue={app.agency ?? ''}
+                onBlur={(e) => e.target.value.trim() !== (app.agency ?? '') && updateApplication(app.id, { agency: e.target.value.trim() || undefined }, false)}
+                placeholder={L('e.g. Michael Page', '例如 Michael Page')}
+                className="min-h-[40px] w-full rounded-lg border border-slate-200 px-2 text-sm"
+              />
+            </label>
+            {['Rejected', 'Withdrawn'].includes(app.status) && (
+              <label>
+                <span className="mb-1 block text-slate-500">{L('Why it ended', '結束原因')}</span>
+                <input
+                  key={`reason-${app.id}`}
+                  list="career-os-close-reasons"
+                  defaultValue={app.closeReason ?? ''}
+                  onBlur={(e) => e.target.value.trim() !== (app.closeReason ?? '') && updateApplication(app.id, { closeReason: e.target.value.trim() || undefined }, false)}
+                  placeholder={L('e.g. Role closed', '例如 職位已關閉')}
+                  className="min-h-[40px] w-full rounded-lg border border-slate-200 px-2 text-sm"
+                />
+                <datalist id="career-os-close-reasons">
+                  {(isZh
+                    ? ['公司拒絕（未有面試）', '面試後被拒', '職位已關閉', '薪酬不符', '自己撤回', 'CV 退信']
+                    : ['Rejected before interview', 'Rejected after interview', 'Role closed', 'Pay did not fit', 'I withdrew', 'CV bounced']
+                  ).map((r) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
+              </label>
+            )}
+          </div>
+
           {linked.job && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
               <Link2 className="h-3.5 w-3.5 text-slate-400" />
@@ -226,6 +260,18 @@ const ApplicationDetail: React.FC<{ id: string; onClose: () => void }> = ({ id, 
               </button>
             }
           >
+            <label className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              {L('Follow-up reminders', '跟進提醒')}
+              <select
+                value={app.followUpMode ?? 'normal'}
+                onChange={(e) => updateApplication(app.id, { followUpMode: e.target.value as FollowUpMode }, false)}
+                className="min-h-[32px] rounded-lg border border-slate-200 px-2 text-xs"
+              >
+                <option value="normal">{L('Remind me when it goes quiet', '沒有消息時提醒我')}</option>
+                <option value="combined">{L('Followed up together with another application', '與其他申請合併跟進')}</option>
+                <option value="none">{L('Do not chase this one', '不主動跟進')}</option>
+              </select>
+            </label>
             {linked.actions.length === 0 ? (
               <p className="text-xs text-slate-400">{L('Nothing planned.', '暫時沒有計劃。')}</p>
             ) : (

@@ -76,4 +76,19 @@ describe('Google Sheet sync', () => {
     await syncWithSheet('S1');
     expect(localWorkspace.loadAll('init').evidenceInbox).toHaveLength(1);
   });
+
+  it('carries the To Apply score both ways', async () => {
+    const sheet = installFakeSheets();
+    localWorkspace.createOpportunity({ company: 'Initech', jobTitle: 'Project Manager', opportunityType: 'Permanent', jobSource: 'LinkedIn', location: 'Hong Kong', status: 'Evaluating', score: 4, scoreReason: 'Core match, pay unknown' });
+    await syncWithSheet('S1');
+    const header = sheet.tabs['To Apply'][0];
+    const row = dataRows(sheet, 'To Apply')[0];
+    expect(row[header.indexOf('Score')]).toBe('4');
+    expect(row[header.indexOf('Score Reason')]).toBe('Core match, pay unknown');
+    // The AI patrol scores a row it added.
+    sheet.tabs['To Apply'].push(['', '', 'Operations Lead', 'Globex', 'Hong Kong', '78', '', '', '', '', '', '5', 'Core skills match, pay above gate']);
+    await syncWithSheet('S1');
+    const globex = localWorkspace.loadAll('init').opportunities.find((o) => o.company === 'Globex')!;
+    expect(globex).toMatchObject({ score: 5, scoreReason: 'Core skills match, pay above gate' });
+  });
 });

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ExternalLink, Loader2, Play, Save } from 'lucide-react';
+import { rubricFor, toApplyScore } from '../../lib/scoring/rubric';
 import { JobEvaluation, Opportunity } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CopyButton } from '../../components/CopyButton';
@@ -55,7 +56,11 @@ export const JobEvaluationPanel: React.FC<{ opp: Opportunity; onClose: () => voi
       );
       return false;
     }
-    updateOpportunity(opp.id, { evaluation: parsed });
+    // The evaluation also sets the To Apply score on the user's own scale.
+    const rubric = rubricFor(data.careerProfile, isZh);
+    const payUnknown = parsed.dimensions.find((d) => d.key === 'comp')?.evidence === 'unknown';
+    const listScore = parsed.hardStops.length ? 1 : toApplyScore(parsed.listScore ?? parsed.score, payUnknown, rubric);
+    updateOpportunity(opp.id, { evaluation: parsed, score: listScore, scoreReason: parsed.listScoreReason || parsed.verdict || undefined });
     toast(isZh ? `已評估：${parsed.score.toFixed(1)}/5` : `Evaluated: ${parsed.score.toFixed(1)}/5`);
     setError(null);
     return true;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applicationFacts, breakdown, factsToCsv, funnel, headlines } from '../src/lib/insights/insights';
+import { applicationFacts, breakdown, closeReasons, dataChecks, factsToCsv, funnel, headlines, payVsGate, weeklyApplications } from '../src/lib/insights/insights';
 import { localWorkspace } from '../src/lib/storage/localWorkspace';
 
 const base = { appliedDate: '2026-11-01', applicationChannel: 'Direct', applicationMethod: 'Other', evidenceSource: 'Manual Input' };
@@ -52,5 +52,38 @@ describe('insights', () => {
     const data = localWorkspace.loadAll();
     const csv = factsToCsv(applicationFacts(data), () => '');
     expect(csv.split('\n')[1]).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+
+  it('groups why applications ended, and lists the ones without a reason', () => {
+    localWorkspace.createApplication({ ...base, company: 'A', jobTitle: 'X', status: 'Rejected', closeReason: 'Role closed' });
+    localWorkspace.createApplication({ ...base, company: 'B', jobTitle: 'X', status: 'Rejected', closeReason: 'Role closed' });
+    const c = localWorkspace.createApplication({ ...base, company: 'C', jobTitle: 'X', status: 'Withdrawn' });
+    localWorkspace.createApplication({ ...base, company: 'D', jobTitle: 'X', status: 'Applied', closeReason: 'ignored while open' });
+    const data = localWorkspace.loadAll();
+    const facts = applicationFacts(data);
+    expect(closeReasons(facts).map((b) => [b.key, b.count])).toEqual([['Role closed', 2], ['—', 1]]);
+    expect(dataChecks(data, facts).find((x) => x.key === 'noCloseReason')!.ids).toEqual([c.id]);
+  });
+
+  it('counts applications per Monday-start week', () => {
+    localWorkspace.createApplication({ ...base, appliedDate: '2026-11-30', company: 'A', jobTitle: 'X', status: 'Applied' });
+    localWorkspace.createApplication({ ...base, appliedDate: '2026-12-01', company: 'B', jobTitle: 'X', status: 'Applied' });
+    localWorkspace.createApplication({ ...base, appliedDate: '2026-11-29', company: 'C', jobTitle: 'X', status: 'Applied' });
+    const w = weeklyApplications(applicationFacts(localWorkspace.loadAll()), 2, new Date('2026-12-02T12:00:00Z'));
+    expect(w.map((b) => [b.key, b.count])).toEqual([['2026-11-23', 1], ['2026-11-30', 2]]);
+  });
+
+  it('compares the pay of applied jobs with the gate, never guessing', () => {
+    localWorkspace.updateCareerProfile({ patrolGates: { ...localWorkspace.loadAll().careerProfile.patrolGates, minSalaryHkd: '60000' } });
+    const hi = localWorkspace.createOpportunity({ company: 'A', jobTitle: 'X', opportunityType: 'Permanent', jobSource: 'LinkedIn', location: '', status: 'Evaluating', salaryRange: 'HK$70,000' });
+    const lo = localWorkspace.createOpportunity({ company: 'B', jobTitle: 'X', opportunityType: 'Permanent', jobSource: 'LinkedIn', location: '', status: 'Evaluating', salaryRange: '40K-45K' });
+    const a = localWorkspace.createApplication({ ...base, company: 'A', jobTitle: 'X', status: 'Applied', linkedOpportunityId: hi.id });
+    const b = localWorkspace.createApplication({ ...base, company: 'B', jobTitle: 'X', status: 'Applied', linkedOpportunityId: lo.id });
+    const c = localWorkspace.createApplication({ ...base, company: 'C', jobTitle: 'X', status: 'Applied' });
+    const data = localWorkspace.loadAll();
+    const p = payVsGate(data, applicationFacts(data));
+    expect(p.pass).toEqual([a.id]);
+    expect(p.below).toEqual([b.id]);
+    expect(p.unknown).toEqual([c.id]);
   });
 });

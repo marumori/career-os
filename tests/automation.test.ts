@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   afterApplicationCreated,
   afterApplicationStatusChanged,
+  addFollowUpDays,
+  afterFollowUpModeChanged,
   afterInterviewCreated,
+  followUpDaysFor,
+  nextWorkingDay,
+  onWorkingDay,
   parseSender,
+  rollOverdueFollowUps,
+  STILL_WAITING_NOTE,
   quietApplications,
   suggestStatusFromInterview,
   upsertContactFromSender
@@ -20,14 +27,15 @@ describe('automation', () => {
   it('sets one follow-up when you apply, never two', () => {
     const app = localWorkspace.createApplication({ ...base, company: 'Swire', jobTitle: 'FC', appliedDate: today() });
     const a = afterApplicationCreated(app, localWorkspace.loadAll())!;
-    expect(a.dueDate).toBe(inDays(7));
+    // Applied waits 10 working days by default.
+    expect(a.dueDate).toBe(addFollowUpDays(today(), 10, true));
     expect(a.linkedRecordId).toBe(app.id);
     expect(afterApplicationCreated(app, localWorkspace.loadAll())).toBeNull();
   });
 
   it('a follow-up for an old application is due today, not in the past', () => {
     const app = localWorkspace.createApplication({ ...base, company: 'AIA', jobTitle: 'FP&A', appliedDate: '2026-01-02' });
-    expect(afterApplicationCreated(app, localWorkspace.loadAll())!.dueDate).toBe(today());
+    expect(afterApplicationCreated(app, localWorkspace.loadAll())!.dueDate).toBe(onWorkingDay(today()));
   });
 
   it('an interview adds prep and thank-you to-dos and moves the application forward', () => {
@@ -98,5 +106,58 @@ describe('automation', () => {
     expect(ics).toContain('SUMMARY:Interview: Swire\\, HK – FC');
     expect(ics).toContain('URL:https://zoom.us/j/1');
     expect(ics.split('\r\n').every((l) => l.length <= 75)).toBe(true);
+  });
+
+  it('counts working days and skips weekends', () => {
+    expect(addFollowUpDays('2026-12-04', 1, true)).toBe('2026-12-07'); // Fri + 1 working day = Mon
+    expect(addFollowUpDays('2026-12-04', 1, false)).toBe('2026-12-05');
+    expect(addFollowUpDays('2026-12-01', 10, true)).toBe('2026-12-15');
+    expect(nextWorkingDay('2026-12-04')).toBe('2026-12-07');
+    expect(onWorkingDay('2026-12-06')).toBe('2026-12-07');
+  });
+
+  it('uses each status\'s own waiting time, and none for closed ones', () => {
+    const { settings } = localWorkspace.loadAll();
+    expect(followUpDaysFor('Applied', settings)).toBe(10);
+    expect(followUpDaysFor('Viewed', settings)).toBe(7);
+    expect(followUpDaysFor('Interviewing', settings)).toBe(5);
+    expect(followUpDaysFor('Rejected', settings)).toBeNull();
+    expect(followUpDaysFor('Offer', settings)).toBeNull();
+    expect(settings.applicationStatuses.indexOf('Viewed')).toBe(settings.applicationStatuses.indexOf('Applied') + 1);
+  });
+
+  it('a new status replaces the old follow-up with one on its own timing', () => {
+    const app = localWorkspace.createApplication({ ...base, company: 'Initech', jobTitle: 'Risk Lead', appliedDate: today() });
+    afterApplicationCreated(app, localWorkspace.loadAll());
+    const viewed = localWorkspace.updateApplication(app.id, { status: 'Viewed' });
+    afterApplicationStatusChanged(viewed, 'Applied', localWorkspace.loadAll());
+    const open = localWorkspace.loadAll().actions.filter((a) => a.linkedRecordId === app.id && a.status === 'Pending');
+    expect(open.map((a) => a.autoRule)).toEqual([`follow-up@Viewed:${app.id}`]);
+    expect(open[0].dueDate).toBe(addFollowUpDays(today(), 7, true));
+  });
+
+  it('"do not chase" closes open follow-ups and keeps the application off the quiet list', () => {
+    const app = localWorkspace.createApplication({ ...base, company: 'Globex', jobTitle: 'Analyst', appliedDate: '2026-01-05' });
+    afterApplicationCreated(app, localWorkspace.loadAll());
+    const quietBefore = localWorkspace.updateApplication(app.id, { followUpMode: 'none' }, false);
+    afterFollowUpModeChanged(quietBefore, localWorkspace.loadAll());
+    const data = localWorkspace.loadAll();
+    expect(data.actions.filter((a) => a.linkedRecordId === app.id && a.status === 'Pending')).toHaveLength(0);
+    expect(quietApplications(data).some((q) => q.app.id === app.id)).toBe(false);
+  });
+
+  it('moves overdue automatic follow-ups forward with a still-waiting note, once', () => {
+    const app = localWorkspace.createApplication({ ...base, company: 'Acme', jobTitle: 'Analyst', appliedDate: today() });
+    const auto = afterApplicationCreated(app, localWorkspace.loadAll())!;
+    localWorkspace.updateAction(auto.id, { dueDate: '2026-11-20' });
+    const mine = localWorkspace.createAction({ title: 'Call the recruiter', actionType: 'Follow Up', priority: 'Low', status: 'Pending', dueDate: '2026-11-20' });
+    const moved = rollOverdueFollowUps(localWorkspace.loadAll(), '2026-12-05');
+    expect(moved.map((a) => a.id)).toEqual([auto.id]);
+    expect(moved[0].dueDate).toBe('2026-12-07'); // Saturday → Monday
+    expect(moved[0].notes).toContain(STILL_WAITING_NOTE);
+    localWorkspace.updateAction(auto.id, { dueDate: '2026-12-01' });
+    const again = rollOverdueFollowUps(localWorkspace.loadAll(), '2026-12-08')[0];
+    expect(again.notes?.split(STILL_WAITING_NOTE).length).toBe(2);
+    expect(localWorkspace.loadAll().actions.find((a) => a.id === mine.id)!.dueDate).toBe('2026-11-20');
   });
 });

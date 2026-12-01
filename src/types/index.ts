@@ -25,6 +25,7 @@ export type EntityPrefix =
   | 'EVD'
   | 'CV'
   | 'EVI'
+  | 'QST'
   | 'AUD'
   | 'INTG';
 
@@ -62,6 +63,9 @@ export interface JobEvaluation {
   legitimacyNote: string;
   gaps: JobEvaluationGap[];
   strengths: string[];
+  /** Whole-number score on the user's own To Apply scale, when the AI gave one. */
+  listScore?: number;
+  listScoreReason?: string;
   /** The AI's full answer (Markdown), capped. */
   report: string;
   provider: string;
@@ -88,6 +92,10 @@ export interface Opportunity {
   atsBenchmarks?: string[];
   /** Full job description text, when captured (bookmark, paste or file). */
   jobDescription?: string;
+  /** To Apply score on the user's own 1-5 scale (whole number), from the AI patrol, an evaluation or the user. */
+  score?: number;
+  /** One sentence on the score: function, level, gaps, unknowns. */
+  scoreReason?: string;
   /** Latest "should I apply?" evaluation (method adapted from career-ops). */
   evaluation?: JobEvaluation;
   createdAt: string;
@@ -108,6 +116,12 @@ export interface Application {
   evidenceSource: string;
   cvVersionId?: string;
   notes?: string;
+  /** "none": never remind me to follow up. "combined": followed up together with another application. */
+  followUpMode?: FollowUpMode;
+  /** Recruitment agency handling it, if any. */
+  agency?: string;
+  /** Why it ended (rejected, withdrawn, role closed, bounced…). */
+  closeReason?: string;
   lastActivityAt: string;
   createdAt: string;
   updatedAt: string;
@@ -128,6 +142,29 @@ export interface ActionItem {
   completedAt?: string | null;
   /** Set on to-dos Career OS made by itself, e.g. "follow-up:APP-…", so it never makes them twice. */
   autoRule?: string;
+  deletedAt?: string | null;
+}
+
+export type QuestionType = 'Experience' | 'Situational' | 'Behavioural' | 'HR' | 'Motivation' | 'Technical';
+export type AnswerAssessment = 'Good' | 'OK' | 'Needs work' | 'Not recorded';
+
+/** One question an interviewer asked, kept so the next interview goes better. */
+export interface InterviewQuestion {
+  id: string;
+  interviewId?: string;
+  applicationId?: string;
+  company: string;
+  /** yyyy-mm-dd */
+  interviewDate: string;
+  question: string;
+  type: QuestionType;
+  howIAnswered: string;
+  assessment: AnswerAssessment;
+  betterAnswer: string;
+  /** Where it came from, e.g. "Interview notes INT-… 2026-12-01". */
+  source: string;
+  createdAt: string;
+  updatedAt: string;
   deletedAt?: string | null;
 }
 
@@ -257,7 +294,10 @@ export interface AtsKeyword {
 }
 
 export interface PatrolGates {
+  /** Minimum pay in the user's own currency (the field name is historical). */
   minSalaryHkd: string;
+  /** Whether the pay figures above and in the tiers are per month (default) or per year. */
+  salaryPeriod?: 'monthly' | 'annual';
   minAnnualLeaveDays: string;
   excludedTitles: string;
   excludedCompanies: string;
@@ -272,13 +312,22 @@ export interface PatrolGates {
 }
 
 export interface SalaryTier {
-  /** Minimum monthly salary, as typed (e.g. "62000"). */
+  /** Minimum pay, as typed (e.g. "62000"), in the gate's period (monthly unless salaryPeriod is annual). */
   minMonthly: string;
   /** Minimum annual leave days for this combination; blank = any. */
   minLeaveDays: string;
 }
 
 /** Where the user's AI patrol should look for new jobs. Synced with the profile. */
+export interface ScoringRubric {
+  /** What each score means, index 0 = score 1 … index 4 = score 5. */
+  levels: string[];
+  /** Highest score allowed while pay or leave is unknown; null = no cap. */
+  unknownPayMax: number | null;
+  /** Lowest score worth applying to; below it the report says "not recommended". */
+  recommendFrom: number;
+}
+
 export interface PatrolSearchConfig {
   /** One search per line, written as the job site expects (quotes, OR). */
   keywordGroups: string;
@@ -304,6 +353,8 @@ export interface CareerProfile {
   cvRawText: string;
   atsKeywords: AtsKeyword[];
   patrolGates: PatrolGates;
+  /** The user's own 1-5 scale for the To Apply list. */
+  scoringRubric?: ScoringRubric;
   /** Where the AI patrol searches for jobs. Optional for older saved profiles. */
   patrolSearch?: PatrolSearchConfig;
   /** Extra ATS terms for this user's field (comma separated). */
@@ -419,7 +470,20 @@ export interface WorkspaceSettings {
     warning: number;
     urgent: number;
   };
+  /** Days without news before a follow-up is due, per status. Statuses not listed use followUpUrgencyDays.warning. */
+  followUpRules?: FollowUpRule[];
+  /** Count follow-up dates in working days (Mon-Fri) instead of calendar days. */
+  followUpWorkingDays?: boolean;
+  /** Move overdue automatic follow-ups to the next working day, noting that there is still no reply. */
+  rollOverdueFollowUps?: boolean;
   schemaVersion: string;
+}
+
+export type FollowUpMode = 'normal' | 'none' | 'combined';
+
+export interface FollowUpRule {
+  status: string;
+  afterDays: number;
 }
 
 export interface WorkspaceData {
@@ -431,6 +495,8 @@ export interface WorkspaceData {
   careerEvidence: CareerEvidence[];
   evidenceInbox: EvidenceInboxItem[];
   cvVersions: CvVersion[];
+  /** Interview question bank. */
+  questions?: InterviewQuestion[];
   careerProfile: CareerProfile;
   patrolLogs: PatrolLogEntry[];
   auditLogs: AuditEvent[];

@@ -329,7 +329,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                 value={uploadFocus}
                 onChange={(e) => setUploadFocus(e.target.value)}
                 disabled={isSyncing}
-                placeholder={isZh ? '適用方向（選填，例：銀行 2LoD）' : 'Target focus (optional)'}
+                placeholder={isZh ? '適用方向（選填，例：金融科技公司）' : 'Target focus (optional)'}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-xs disabled:bg-slate-100"
               />
             </div>
@@ -600,7 +600,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
             <input
               value={profile.preferredLocation}
               onChange={(e) => setProfile({ ...profile, preferredLocation: e.target.value })}
-              placeholder="Hong Kong"
+              placeholder={isZh ? '例如：香港、新加坡、倫敦' : 'e.g. Singapore, London, Remote'}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             />
           </div>
@@ -618,8 +618,20 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              {isZh ? '最低月薪門檻 (HK$)' : 'Salary Gate (Min Monthly HKD)'}
+              {isZh ? `最低薪酬門檻 (${data.settings.currency})` : `Salary gate (min pay, ${data.settings.currency})`}
             </label>
+            <div className="flex gap-2">
+            <select
+              value={profile.patrolGates.salaryPeriod ?? 'monthly'}
+              onChange={(e) =>
+                setProfile({ ...profile, patrolGates: { ...profile.patrolGates, salaryPeriod: e.target.value as 'monthly' | 'annual' } })
+              }
+              aria-label={isZh ? '薪酬以月或年計' : 'Pay per month or per year'}
+              className="rounded-lg border border-slate-200 px-2 py-2 text-xs"
+            >
+              <option value="monthly">{isZh ? '月薪' : 'Monthly'}</option>
+              <option value="annual">{isZh ? '年薪' : 'Annual'}</option>
+            </select>
             <input
               value={profile.patrolGates.minSalaryHkd}
               onChange={(e) =>
@@ -628,9 +640,10 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                   patrolGates: { ...profile.patrolGates, minSalaryHkd: e.target.value }
                 })
               }
-              placeholder="e.g. 65000"
+              placeholder={isZh ? '例如 50000' : 'e.g. 50000'}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             />
+            </div>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -660,12 +673,12 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
               };
               return (
                 <div key={i} className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-slate-500">{isZh ? '或 月薪 ≥' : 'or pay ≥'}</span>
+                  <span className="text-slate-500">{isZh ? (profile.patrolGates.salaryPeriod === 'annual' ? '或 年薪 ≥' : '或 月薪 ≥') : 'or pay ≥'}</span>
                   <input
                     value={tier.minMonthly}
                     onChange={(e) => setTier({ minMonthly: e.target.value })}
-                    placeholder="62000"
-                    aria-label={isZh ? '最低月薪' : 'Minimum monthly pay'}
+                    placeholder="55000"
+                    aria-label={isZh ? '最低薪酬' : 'Minimum pay'}
                     className="w-24 rounded-lg border border-slate-200 px-2 py-1.5"
                   />
                   <span className="text-slate-500">{isZh ? '年假 ≥' : 'leave ≥'}</span>

@@ -20,15 +20,22 @@ export function allSalaryTiers(gates: PatrolGates): SalaryTier[] {
   return [main, ...(gates.extraSalaryTiers ?? [])].filter((t) => num(t.minMonthly) > 0 || num(t.minLeaveDays) > 0);
 }
 
+const isAnnual = (gates: PatrolGates) => gates.salaryPeriod === 'annual';
+
+/** A tier's pay floor per month, whatever period the user typed it in. */
+const monthlyFloor = (gates: PatrolGates, t: SalaryTier) => (isAnnual(gates) ? num(t.minMonthly) / 12 : num(t.minMonthly));
+
 const money = (n: number) => (n >= 1000 && n % 1000 === 0 ? `${n / 1000}K` : n.toLocaleString('en-US'));
 
-/** "月薪 ≥ 60K（年假 ≥ 20 日）或 月薪 ≥ 62K（年假 ≥ 15 日）" */
-export function describeSalaryGate(gates: PatrolGates, zh: boolean): string {
+/** "月薪 ≥ 60K（年假 ≥ 20 日）或 月薪 ≥ 62K（年假 ≥ 15 日）"; with a currency, "月薪 ≥ GBP 5K". */
+export function describeSalaryGate(gates: PatrolGates, zh: boolean, currency = ''): string {
   const tiers = allSalaryTiers(gates);
   if (tiers.length === 0) return zh ? '未設定' : 'not set';
+  const word = isAnnual(gates) ? (zh ? '年薪' : 'annual pay') : zh ? '月薪' : 'monthly pay';
+  const cur = currency ? `${currency} ` : '';
   return tiers
     .map((t) => {
-      const pay = num(t.minMonthly) > 0 ? (zh ? `月薪 ≥ ${money(num(t.minMonthly))}` : `monthly pay ≥ ${money(num(t.minMonthly))}`) : '';
+      const pay = num(t.minMonthly) > 0 ? `${word} ≥ ${cur}${money(num(t.minMonthly))}` : '';
       const leave = num(t.minLeaveDays) > 0 ? (zh ? `年假 ≥ ${num(t.minLeaveDays)} 日` : `annual leave ≥ ${num(t.minLeaveDays)} days`) : '';
       return pay && leave ? `${pay}（${leave}）` : pay || leave;
     })
@@ -42,7 +49,8 @@ export interface ParsedPay {
 }
 
 const ANNUAL = /(per\s+annum|\bp\.\s?a\b\.?|annual(ly)?\s+(salary|package|base)|a\s+year|per\s+year|\/\s?(year|yr)|yearly|年薪)/i;
-const AMOUNT = /(hk\$|hkd|us\$|\$)?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|m)?\b/gi;
+const MONTHLY = /(per\s+month|a\s+month|\/\s?(month|mth|mo)\b|\bp\.\s?m\b\.?|monthly|月薪|每月)/i;
+const AMOUNT = /(\b(?:hk|us|s|a|c|nz|nt)\$|\b(?:rm|hkd|usd|sgd|gbp|eur|aud|cad|nzd|cny|rmb|jpy|myr|inr|chf|twd)\b|[$£€¥₹])?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|m)?\b/gi;
 const LEAVE = [
   /(\d{1,2})\s*(?:working\s+)?days?'?\s*(?:of\s+)?(?:annual\s+leave|paid\s+leave|holidays?|vacation|AL\b)/i,
   /annual\s+leave[^\d.]{0,25}(\d{1,2})\s*(?:working\s+)?days?/i,
@@ -51,15 +59,19 @@ const LEAVE = [
 ];
 
 /**
- * Reads pay and annual leave from a salary field and/or job text.
+ * Reads pay and annual leave from a salary field and/or job text, as monthly figures.
  * In free text a number only counts as pay next to a currency sign, a "K", or the word salary,
  * so "10,000 employees" is not read as pay.
+ * assumeAnnual: the user's market quotes pay per year (their gate is annual), so a bare figure is
+ * read as annual unless the text says it is monthly. Otherwise a bare figure is monthly, except one
+ * of 400,000 or more, which is almost always a yearly package.
  */
-export function parsePay(salaryField: string | undefined, text = ''): ParsedPay {
+export function parsePay(salaryField: string | undefined, text = '', assumeAnnual = false): ParsedPay {
   const out: ParsedPay = {};
   const values: number[] = [];
   const read = (src: string, strict: boolean) => {
     const annual = ANNUAL.test(src);
+    const monthly = !annual && MONTHLY.test(src);
     for (const m of src.matchAll(AMOUNT)) {
       const [, cur, digits, unit] = m;
       const around = src.slice(Math.max(0, (m.index ?? 0) - 30), (m.index ?? 0) + m[0].length + 15).toLowerCase();
@@ -67,8 +79,9 @@ export function parsePay(salaryField: string | undefined, text = ''): ParsedPay 
       let v = Number(digits.replace(/,/g, ''));
       if (unit?.toLowerCase() === 'k') v *= 1000;
       if (unit?.toLowerCase() === 'm') v *= 1_000_000;
-      if (v < 5000) continue; // days, years, headcount and the like
-      if (annual || v >= 400_000) v = Math.round(v / 12);
+      if (v < 1000) continue; // days, years, headcount and the like
+      if (!assumeAnnual && !annual && v < 5000) continue;
+      if (annual || (!monthly && (assumeAnnual || v >= 400_000))) v = Math.round(v / 12);
       values.push(v);
     }
   };
@@ -98,7 +111,7 @@ export function checkSalaryGate(gates: PatrolGates, pay: ParsedPay): SalaryGateR
   if (tiers.length === 0) return 'not-set';
   let allFail = true;
   for (const t of tiers) {
-    const min = num(t.minMonthly);
+    const min = monthlyFloor(gates, t);
     const leave = num(t.minLeaveDays);
     const payOk = min === 0 || (pay.monthlyMin !== undefined && pay.monthlyMin >= min);
     const leaveOk = leave === 0 || (pay.leaveDays !== undefined && pay.leaveDays >= leave);
@@ -108,4 +121,9 @@ export function checkSalaryGate(gates: PatrolGates, pay: ParsedPay): SalaryGateR
     if (!payFails && !leaveFails) allFail = false;
   }
   return allFail ? 'below' : 'unknown';
+}
+
+/** Reads a job's pay the way the user's gate is set up (monthly or annual market). */
+export function payForGate(gates: PatrolGates, salaryField: string | undefined, text = ''): ParsedPay {
+  return parsePay(salaryField, text, isAnnual(gates));
 }

@@ -6,6 +6,7 @@ import { label } from '../../lib/i18n/labels';
 
 const STATUS_PILL: Record<string, string> = {
   Applied: 'bg-sky-100 text-sky-800',
+  Viewed: 'bg-sky-100 text-sky-800',
   Screening: 'bg-indigo-100 text-indigo-800',
   Interviewing: 'bg-violet-100 text-violet-800',
   Offer: 'bg-emerald-100 text-emerald-800',

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildPatrolPrompt, DEFAULT_PATROL_SOURCES, effectiveSearches, linkedInTimeRange, presetForLocation } from '../src/lib/prompts/patrol';
+import { buildFollowUpSection, buildPatrolPrompt, DEFAULT_PATROL_SOURCES, effectiveSearches, linkedInTimeRange, presetForLocation } from '../src/lib/prompts/patrol';
+import { DEFAULT_SETTINGS } from '../src/lib/config/defaults';
 import { DEFAULT_CAREER_PROFILE, DEFAULT_PATROL_GATES, DEFAULT_PATROL_SEARCH } from '../src/lib/storage/localWorkspace';
 
 const profile = {
@@ -24,7 +25,7 @@ describe('patrol prompt sources', () => {
       ...profile,
       patrolSearch: {
         ...DEFAULT_PATROL_SEARCH,
-        keywordGroups: '"technology risk"\n"cyber risk" OR "information security risk"',
+        keywordGroups: '"product manager"\n"product owner" OR "programme manager"',
         resultsPerGroup: 50,
         agencySites: 'Agency A, Agency B',
         companySites: 'Bank C\nInsurer D',
@@ -32,7 +33,7 @@ describe('patrol prompt sources', () => {
         webSearchSupplement: false
       }
     });
-    expect(prompt).toContain('2. "cyber risk" OR "information security risk"');
+    expect(prompt).toContain('2. "product owner" OR "programme manager"');
     expect(prompt).toContain('每組最少看 50 個結果');
     expect(prompt).toContain('顧問公司網站：Agency A、Agency B');
     expect(prompt).toContain('公司官網：Bank C、Insurer D');
@@ -65,5 +66,17 @@ describe('patrol prompt sources', () => {
   it('offers starter lists by location', () => {
     expect(presetForLocation('Hong Kong SAR')?.agencies).toContain('Michael Page');
     expect(presetForLocation('Mars')).toBeNull();
+  });
+
+  it('writes the follow-up timing for each open status', () => {
+    const section = buildFollowUpSection(DEFAULT_SETTINGS);
+    expect(section).toContain('Applied 滿 10 個工作日、Viewed 滿 7 個工作日、Screening 滿 7 個工作日、Interviewing 滿 5 個工作日');
+    expect(section).not.toContain('Rejected');
+    expect(section).toContain('跟進中，未有回覆');
+    const noRoll = buildFollowUpSection({ ...DEFAULT_SETTINGS, rollOverdueFollowUps: false, followUpWorkingDays: false });
+    expect(noRoll).not.toContain('跟進中，未有回覆');
+    expect(noRoll).toContain('Applied 滿 10 日');
+    const prompt = buildPatrolPrompt({ profile, sources: DEFAULT_PATROL_SOURCES, spreadsheetId: 'S', atsKeywords: [], assistant: 'claude', settings: DEFAULT_SETTINGS });
+    expect(prompt.indexOf('【跟進節奏】')).toBeLessThan(prompt.indexOf('【巡檢紀錄】'));
   });
 });
