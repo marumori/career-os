@@ -83,6 +83,8 @@ export interface Opportunity {
   canonicalUrl?: string;
   location: string;
   salaryRange?: string;
+  /** Pay on top of base salary, as written: bonus, gratuity, commission, 13th month, etc. */
+  variablePay?: string;
   status: 'Evaluating' | 'Interested' | 'Applied' | 'Archived';
   notes?: string;
   linkedApplicationId?: string;

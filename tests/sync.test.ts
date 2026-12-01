@@ -91,4 +91,26 @@ describe('Google Sheet sync', () => {
     const globex = localWorkspace.loadAll('init').opportunities.find((o) => o.company === 'Globex')!;
     expect(globex).toMatchObject({ score: 5, scoreReason: 'Core skills match, pay above gate' });
   });
+  it('carries bonus / commission on both Tracker and To Apply', async () => {
+    const sheet = installFakeSheets();
+    const job = localWorkspace.createOpportunity({ company: 'Initech', jobTitle: 'Analyst', opportunityType: 'Permanent', jobSource: 'LinkedIn', location: '', status: 'Evaluating', variablePay: '10% bonus' });
+    localWorkspace.createApplication({ company: 'Initech', jobTitle: 'Analyst', status: 'Applied', appliedDate: '2026-11-03', applicationChannel: 'Direct', applicationMethod: 'Other', evidenceSource: 'Manual Input', linkedOpportunityId: job.id });
+    await syncWithSheet('S1');
+    const th = sheet.tabs['Tracker'][0];
+    const trow = dataRows(sheet, 'Tracker')[0];
+    expect(trow[th.indexOf('Bonus / Commission')]).toBe('10% bonus');
+    // Edited in the sheet: the linked job picks it up.
+    sheet.tabs['Tracker'][1][th.indexOf('Bonus / Commission')] = '15% bonus + commission';
+    await syncWithSheet('S1');
+    expect(localWorkspace.loadAll('init').opportunities.find((o) => o.id === job.id)!.variablePay).toBe('15% bonus + commission');
+    // A new To Apply row brings its own.
+    const ah = sheet.tabs['To Apply'][0];
+    const added = ah.map(() => '');
+    added[ah.indexOf('Company')] = 'Globex';
+    added[ah.indexOf('Job Title')] = 'Lead';
+    added[ah.indexOf('Bonus / Commission')] = 'Gratuity 15%';
+    sheet.tabs['To Apply'].push(added);
+    await syncWithSheet('S1');
+    expect(localWorkspace.loadAll('init').opportunities.find((o) => o.company === 'Globex')!.variablePay).toBe('Gratuity 15%');
+  });
 });
