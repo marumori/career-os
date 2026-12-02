@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Calendar, CalendarPlus, Plus, Trash2, CheckCircle2, Clock } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
-import { toast } from '../../components/Feedback';
+import { confirmSheet, toast } from '../../components/Feedback';
 import { label } from '../../lib/i18n/labels';
 import { InterviewRecord } from '../../types';
 import { downloadText } from '../../components/CopyButton';
@@ -39,6 +39,24 @@ export const InterviewsPage: React.FC = () => {
   const [scheduledAt, setScheduledAt] = useState(new Date().toISOString().slice(0, 16));
   const [interviewerNames, setInterviewerNames] = useState('');
   const [prepNotes, setPrepNotes] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const nowIso = new Date().toISOString().slice(0, 16);
+  const upcoming = activeInterviews
+    .filter((i) => (i.status === 'Scheduled' || i.status === 'Rescheduled') && i.scheduledAt >= nowIso.slice(0, 10))
+    .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+  const upcomingIds = new Set(upcoming.map((i) => i.id));
+  const past = activeInterviews.filter((i) => !upcomingIds.has(i.id)).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt));
+  const when = (iso: string) => {
+    const d = new Date(iso);
+    const days = Math.round((new Date(iso.slice(0, 10)).getTime() - new Date(nowIso.slice(0, 10)).getTime()) / 86_400_000);
+    const rel = days === 0 ? (isZh ? '今日' : 'Today') : days === 1 ? (isZh ? '聽日' : 'Tomorrow') : days > 1 ? (isZh ? `${days} 日後` : `in ${days} days`) : '';
+    return {
+      day: d.toLocaleDateString(isZh ? 'zh-HK' : 'en-GB', { day: 'numeric' }),
+      month: d.toLocaleDateString(isZh ? 'zh-HK' : 'en-GB', { month: 'short' }),
+      time: d.toLocaleTimeString(isZh ? 'zh-HK' : 'en-GB', { hour: '2-digit', minute: '2-digit' }),
+      rel
+    };
+  };
 
   const handleSelectApp = (appId: string) => {
     setLinkedApplicationId(appId);
@@ -81,6 +99,7 @@ export const InterviewsPage: React.FC = () => {
     setLinkedApplicationId('');
     setInterviewerNames('');
     setPrepNotes('');
+    setShowForm(false);
   };
 
   return (
@@ -92,11 +111,17 @@ export const InterviewsPage: React.FC = () => {
             {isZh ? '追蹤多輪面試進度、準備筆記與後續跟進。' : 'Track multi-round interviews, preparation notes, and follow-up actions.'}
           </p>
         </div>
-        <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
-          {activeInterviews.length} {isZh ? '場記錄' : 'records'}
-        </span>
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        >
+          <Plus className="h-4 w-4" />
+          {isZh ? '新增面試' : 'Add interview'}
+        </button>
       </div>
 
+      {showForm && (
       <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
           <Plus className="h-4 w-4 text-indigo-600" />
@@ -142,32 +167,55 @@ export const InterviewsPage: React.FC = () => {
           {isZh ? '儲存面試記錄' : 'Save Interview'}
         </button>
       </form>
+      )}
 
-      <div className="space-y-3">
-        {activeInterviews.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-            {isZh ? '尚未有面試記錄。' : 'No interview records yet.'}
-          </div>
-        ) : (
-          activeInterviews.map((item) => (
+      {activeInterviews.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+          {isZh ? '尚未有面試。撳「新增面試」，或者喺申請詳情入面加。' : 'No interviews yet. Tap Add interview, or add one from an application.'}
+        </div>
+      ) : (
+        ([
+          [isZh ? `即將面試（${upcoming.length}）` : `Coming up (${upcoming.length})`, upcoming],
+          [isZh ? `過往面試（${past.length}）` : `Past (${past.length})`, past]
+        ] as const).map(([heading, list]) =>
+          list.length === 0 ? null : (
+            <section key={heading} className="space-y-3">
+              <h2 className="text-sm font-semibold text-slate-900">{heading}</h2>
+              {list.map((item) => (
             <div key={item.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="space-y-1">
+              <div className="flex min-w-0 gap-3">
+              {(() => {
+                const w = when(item.scheduledAt);
+                return (
+                  <div className="flex w-14 shrink-0 flex-col items-center rounded-xl bg-indigo-50 py-1.5 text-indigo-700">
+                    <span className="text-[11px] font-medium">{w.month}</span>
+                    <span className="text-xl font-bold leading-none tabular-nums">{w.day}</span>
+                    <span className="mt-0.5 text-[10px] tabular-nums">{w.time}</span>
+                  </div>
+                );
+              })()}
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="hidden font-mono text-xs text-slate-400 sm:inline">{item.id}</span>
-                  <span className="font-semibold text-slate-900">{item.company} · {item.jobTitle}</span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">R{item.roundNumber} · {item.interviewType}</span>
-                  {item.linkedApplicationId && (
-                    <button type="button" onClick={() => openApplication(item.linkedApplicationId!)} className="text-xs font-medium text-indigo-600 hover:underline">
-                      {isZh ? '申請詳情 ›' : 'Application ›'}
+                  {item.linkedApplicationId ? (
+                    <button type="button" onClick={() => openApplication(item.linkedApplicationId!, 'interviews')} className="text-left font-semibold text-slate-900 hover:text-indigo-700">
+                      {item.company} · {item.jobTitle} <span className="text-indigo-600">›</span>
                     </button>
+                  ) : (
+                    <span className="font-semibold text-slate-900">{item.company} · {item.jobTitle}</span>
                   )}
+                  {when(item.scheduledAt).rel && upcomingIds.has(item.id) && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">{when(item.scheduledAt).rel}</span>
+                  )}
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">R{item.roundNumber} · {item.interviewType}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> {item.scheduledAt.replace('T', ' ')}</span>
                   {item.interviewerNames && <span>{item.interviewerNames}</span>}
                 </div>
                 {item.prepNotes && <p className="text-xs text-slate-600">{item.prepNotes}</p>}
+              </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
@@ -211,16 +259,24 @@ export const InterviewsPage: React.FC = () => {
                 >
                   .ics
                 </button>
-                <button type="button" onClick={() => deleteInterview(item.id)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600">
+                <button
+                  type="button"
+                  aria-label={isZh ? '刪除面試' : 'Delete interview'}
+                  onClick={async () => {
+                    if (await confirmSheet({ title: isZh ? '刪除呢場面試？' : 'Delete this interview?', confirmLabel: isZh ? '刪除' : 'Delete', danger: true })) deleteInterview(item.id);
+                  }}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600">
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             </div>
             {(item.status !== 'Scheduled' || item.postNotes || item.scheduledAt.slice(0, 10) <= new Date().toISOString().slice(0, 10)) && <InterviewNotesPanel iv={item} />}
             </div>
-          ))
-        )}
-      </div>
+              ))}
+            </section>
+          )
+        )
+      )}
 
       <QuestionBankSection />
     </div>

@@ -150,7 +150,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
     welcome: ['Welcome to Career OS', '歡迎使用 Career OS'],
     google: ['Connect your Google account', '連接你的 Google 帳戶'],
     linkedin: ['Add your LinkedIn', '加入你的 LinkedIn'],
-    ai: ['Choose your AI', '選擇你的 AI'],
+    ai: ['Your AI assistant', '你嘅 AI 助手'],
     cv: ['Upload your CV', '上傳你的 CV'],
     ats: ['Your top 20 CV keywords', '你 CV 的 20 個關鍵字'],
     prefs: ['What are you looking for?', '你在找甚麼工作？'],
@@ -202,7 +202,15 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
             <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
               <StepIcon className="h-5 w-5" />
             </div>
-            <h2 className="text-lg font-bold text-slate-900">{titles[step][isZh ? 1 : 0]}</h2>
+            <div>
+              {step !== 'welcome' && step !== 'done' && (
+                <p className="text-xs font-medium text-indigo-600">
+                  {isZh ? `第 ${idx} / ${STEPS.length - 2} 步` : `Step ${idx} of ${STEPS.length - 2}`}
+                  {['ats', 'prefs', 'ai', 'linkedin'].includes(step) && <span className="text-slate-400">{isZh ? ' · 可以略過，之後再改' : ' · optional, change it later'}</span>}
+                </p>
+              )}
+              <h2 className="text-lg font-bold text-slate-900">{titles[step][isZh ? 1 : 0]}</h2>
+            </div>
           </div>
 
           {errorMessage && step !== 'welcome' && oauthConfigured && (
@@ -331,10 +339,15 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
                 <div className="font-semibold text-emerald-900">{isZh ? '預設：用你 Google 帳戶的 Gemini，免費' : 'Default: use Gemini with your Google account, free'}</div>
                 <p className="mt-1 text-xs leading-relaxed text-emerald-900/80">
                   {isZh
-                    ? 'Career OS 會幫你準備好問題，你按「複製」再貼到 Gemini，然後把答案貼回來。不需要任何設定。'
-                    : 'Career OS writes the question for you. Tap Copy, paste it into Gemini, then paste the answer back. Nothing to set up.'}
+                    ? 'Career OS 會幫你準備好問題，你按「複製」再貼到 Gemini，然後把答案貼回來。呢一步唔使設定，直接撳「下一步」。'
+                    : 'Career OS writes the question for you. Tap Copy, paste it into Gemini, then paste the answer back. Nothing to set up here, just tap Next.'}
                 </p>
               </div>
+              <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                {isZh
+                  ? '想 Gemini 每日自動幫你睇求職郵件同搵新職位？完成精靈之後撳「設定每日自動巡檢」，跟住 5 步做，大約 3 分鐘。'
+                  : 'Want Gemini to check your job emails and find new jobs every day? After this setup, tap "Set up the daily patrol" and follow 5 steps (about 3 minutes).'}
+              </p>
               <details className="rounded-xl border border-slate-200 p-3">
                 <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-medium text-slate-700">
                   {isZh ? '進階：讓 Career OS 直接幫你問 AI（需要 API Key，香港暫不可用）' : 'Advanced: let Career OS ask the AI directly (needs an API key; not available in Hong Kong yet)'}
