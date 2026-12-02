@@ -58,6 +58,7 @@ import {
 import { syncWithSheet } from '../lib/google/sync';
 import { markUnlocked } from '../lib/security/appLock';
 import { maybeCheckSheetAccess } from '../lib/google/sheetSecurity';
+import { trashCareerOsFiles } from '../lib/google/deleteEverything';
 import { checkWorkspaceOwner, clearBrowserWorkspace, maskEmail, readWorkspaceOwner, setWorkspaceOwner } from '../lib/storage/workspaceOwner';
 import {
   clearSyncError,
@@ -113,6 +114,12 @@ interface WorkspaceContextValue {
    * there are changes that could not reach the Google Sheet, unless `discardUnsynced` is set.
    */
   signOutAndClear: (discardUnsynced?: boolean) => Promise<'done' | 'unsynced'>;
+  /**
+   * Deletes everything: moves the Career OS Sheet and Drive folders to the Google Drive
+   * trash, signs out and clears this browser. Returns 'failed' (and clears nothing) if
+   * Google refused any file, so the user can retry.
+   */
+  deleteEverything: () => Promise<'done' | 'failed'>;
   /** The Google account this browser's data belongs to (masked), if any. */
   workspaceOwner: string | null;
   clearSyncNotice: () => void;
@@ -125,6 +132,10 @@ interface WorkspaceContextValue {
   recordPatrolLog: (entry: PatrolLogEntry) => Promise<void>;
   createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
+  /** Deletes several jobs or applications in one go; returns an undo. */
+  deleteMany: (kind: 'opportunities' | 'applications', ids: string[]) => () => void;
+  /** Sets the same fields on several jobs in one go. */
+  updateOpportunities: (ids: string[], patch: Partial<Opportunity>) => void;
   deleteOpportunity: (id: string) => void;
   /** Makes a job record for an application that has none (e.g. added by hand), and links them. */
   createLinkedOpportunity: (applicationId: string, patch?: Partial<Opportunity>) => void;
@@ -840,6 +851,38 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       return 'done';
     },
+    deleteEverything: async () => {
+      setErrorMessage(null);
+      const conn = readGoogleConnection();
+      setIsSyncing(true);
+      try {
+        if (conn.connected && (conn.spreadsheetId || conn.driveFolderId)) {
+          if (!hasLiveGoogleToken()) await signInChecked();
+          const r = await trashCareerOsFiles(conn.spreadsheetId, [conn.driveFolderId]);
+          if (r.failed.length) {
+            setErrorMessage(
+              localWorkspace.loadAll().settings.language === 'zh-HK'
+                ? `Google 拒絕刪除 ${r.failed.length} 個檔案，此瀏覽器的資料未清除。請再試一次。`
+                : `Google refused to delete ${r.failed.length} file(s). Nothing was cleared from this browser. Try again.`
+            );
+            return 'failed';
+          }
+        }
+        try {
+          await disconnectGoogleAccount();
+        } catch {
+          /* clearing still goes ahead */
+        }
+        clearBrowserWorkspace();
+        window.location.replace('/');
+        return 'done';
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Delete failed');
+        return 'failed';
+      } finally {
+        setIsSyncing(false);
+      }
+    },
     workspaceOwner: (() => {
       const o = readWorkspaceOwner();
       return o ? maskEmail(o) : null;
@@ -904,6 +947,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input), true),
     updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch), true),
+    updateOpportunities: (ids, patch) => safeRun(() => ids.forEach((id) => localWorkspace.updateOpportunity(id, patch)), true),
+    deleteMany: (kind, ids) => {
+      safeRun(() => ids.forEach((id) => (kind === 'opportunities' ? localWorkspace.softDeleteOpportunity(id) : localWorkspace.softDeleteApplication(id))), true);
+      return () => safeRun(() => localWorkspace.undeleteRecords(kind, ids), true);
+    },
     deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id), true),
     createLinkedOpportunity: (applicationId, patch = {}) =>
       safeRun(() => {

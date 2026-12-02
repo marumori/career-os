@@ -22,6 +22,7 @@ import { REVIEW_JOB_KEY } from '../cvreview/JobDescriptionInput';
 import { LinkedInPanel } from './LinkedInPanel';
 import { EvaluationBadge, JobEvaluationPanel } from './JobEvaluationPanel';
 import { confirmSheet, toast } from '../../components/Feedback';
+import { SelectBox, SelectButton, SelectionBar, useSelection } from '../../components/BulkSelect';
 import { resolveDuplicate } from '../../components/duplicateFlow';
 import { findApplicationDuplicate, findOpportunityDuplicate, OPPORTUNITY_MERGE_KEYS } from '../../lib/duplicates/duplicates';
 
@@ -50,12 +51,15 @@ export const OpportunitiesPage: React.FC = () => {
     createOpportunity,
     updateOpportunity,
     deleteOpportunity,
+    deleteMany,
+    updateOpportunities,
     createApplication,
     updateApplication,
     recordPatrolLog
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
+  const sel = useSelection();
   const atsKeywords = activeAtsKeywords;
   const defaultCrawlerQuery =
     atsKeywords.filter((k) => k.selected).slice(0, 2).map((k) => k.term).join(' ') ||
@@ -358,6 +362,7 @@ export const OpportunitiesPage: React.FC = () => {
           className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </div>
+      <SelectButton isZh={isZh} active={sel.selecting} onClick={sel.selecting ? sel.stop : sel.start} />
         {hasCv && (
           <select
             value={sortBy}
@@ -521,10 +526,15 @@ export const OpportunitiesPage: React.FC = () => {
           {filtered.map((opp) => (
             <div
               key={opp.id}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+              className={`flex flex-col justify-between rounded-xl border bg-white p-4 shadow-sm ${
+                sel.selecting && sel.selected.has(opp.id) ? 'border-indigo-400 ring-1 ring-indigo-300' : 'border-slate-200'
+              }`}
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
+                  {sel.selecting && (
+                    <SelectBox checked={sel.selected.has(opp.id)} onChange={() => sel.toggle(opp.id)} label={`${opp.company} ${opp.jobTitle}`} />
+                  )}
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="hidden font-mono text-[11px] font-semibold text-indigo-600 sm:inline">
@@ -692,6 +702,44 @@ export const OpportunitiesPage: React.FC = () => {
             </div>
           ))}
         </div>
+      )}
+      {sel.selecting && (
+        <SelectionBar
+          isZh={isZh}
+          count={sel.selected.size}
+          total={filtered.length}
+          onSelectAll={() => sel.setSelected(new Set(filtered.map((o) => o.id)))}
+          onClear={() => sel.setSelected(new Set())}
+          onClose={sel.stop}
+          actions={[
+            {
+              label: tab === 'Archived' ? (isZh ? '取消略過' : 'Unskip') : isZh ? '略過' : 'Skip',
+              onClick: () => {
+                const ids = [...sel.selected];
+                updateOpportunities(ids, { status: tab === 'Archived' ? 'Evaluating' : 'Archived' });
+                toast({ message: isZh ? `已更新 ${ids.length} 個職位` : `Updated ${ids.length} jobs` });
+                sel.stop();
+              }
+            },
+            {
+              label: isZh ? '刪除' : 'Delete',
+              danger: true,
+              onClick: async () => {
+                const ids = [...sel.selected];
+                const ok = await confirmSheet({
+                  title: isZh ? `刪除 ${ids.length} 個職位？` : `Delete ${ids.length} jobs?`,
+                  body: isZh ? '你個 Google Sheet 亦會同步刪除。刪除後可以即刻撳「復原」。' : 'They are also removed from your Google Sheet. You can undo right after.',
+                  confirmLabel: isZh ? '刪除' : 'Delete',
+                  danger: true
+                });
+                if (!ok) return;
+                const undo = deleteMany('opportunities', ids);
+                toast({ message: isZh ? `已刪除 ${ids.length} 個職位` : `Deleted ${ids.length} jobs`, actionLabel: isZh ? '復原' : 'Undo', onAction: undo });
+                sel.stop();
+              }
+            }
+          ]}
+        />
       )}
     </div>
   );
