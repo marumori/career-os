@@ -27,6 +27,7 @@ import { FeedbackHost } from './Feedback';
 import { ApplicationDetailHost } from '../modules/applications/ApplicationDetail';
 import { ErrorBanner, RefreshButton } from './StateViews';
 import { SETTINGS_SECTIONS } from './SettingsTabs';
+import { HideButton, PrivacyShield } from './PrivacyShield';
 
 interface LayoutProps {
   activeModule: ModuleId;
@@ -237,7 +238,8 @@ export const Layout: React.FC<LayoutProps> = ({
               {t.modules[activeModule]}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
+            <HideButton isZh={data.settings.language === 'zh-HK'} />
             <RefreshButton />
             <button
               type="button"
@@ -258,6 +260,8 @@ export const Layout: React.FC<LayoutProps> = ({
           {children}
         </main>
       </div>
+
+      <PrivacyShield />
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] items-start justify-around border-t border-slate-200/80 bg-white/90 px-1 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur-xl md:hidden">
         {(

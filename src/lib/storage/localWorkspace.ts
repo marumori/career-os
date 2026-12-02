@@ -413,6 +413,22 @@ export const localWorkspace = {
     return updated;
   },
 
+  /** Brings back records deleted moments ago (the Undo on a bulk delete). */
+  undeleteRecords(kind: 'opportunities' | 'applications', ids: string[]): void {
+    const key = kind === 'opportunities' ? KEYS.opportunities : KEYS.applications;
+    const list = readJson<{ id: string; deletedAt?: string; updatedAt: string }[]>(key, []);
+    const now = new Date().toISOString();
+    const set = new Set(ids);
+    writeJson(key, list.map((r) => (set.has(r.id) && r.deletedAt ? { ...r, deletedAt: undefined, updatedAt: now } : r)));
+    appendAuditEvent({
+      eventType: 'RESTORE',
+      action: `Undo delete of ${ids.length} ${kind}`,
+      module: kind,
+      operation: `${kind}.undelete`,
+      afterMetadata: { ids }
+    });
+  },
+
   softDeleteApplication(id: string): void {
     const list = readJson<Application[]>(KEYS.applications, []);
     const idx = list.findIndex((a) => a.id === id);

@@ -18,6 +18,7 @@ const STATUS_PILL: Record<string, string> = {
 import { daysSince, formatDateBySetting } from '../../lib/config/defaults';
 import { EmptyState } from '../../components/StateViews';
 import { confirmSheet, toast } from '../../components/Feedback';
+import { SelectBox, SelectButton, SelectionBar, useSelection } from '../../components/BulkSelect';
 import { resolveDuplicate } from '../../components/duplicateFlow';
 import { openApplication } from './ApplicationDetail';
 import { APPLICATION_MERGE_KEYS, findApplicationDuplicate } from '../../lib/duplicates/duplicates';
@@ -33,10 +34,12 @@ export const ApplicationsPage: React.FC = () => {
     createLinkedOpportunity,
     createApplication,
     updateApplication,
-    deleteApplication
+    deleteApplication,
+    deleteMany
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
+  const sel = useSelection();
 
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -200,7 +203,8 @@ export const ApplicationsPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="relative">
+      <div className="flex gap-2">
+      <div className="relative min-w-0 flex-1">
         <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
         <input
           type="text"
@@ -209,6 +213,8 @@ export const ApplicationsPage: React.FC = () => {
           placeholder={t.common.searchPlaceholder}
           className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
         />
+      </div>
+      <SelectButton isZh={isZh} active={sel.selecting} onClick={sel.selecting ? sel.stop : sel.start} />
       </div>
 
       {showForm && (
@@ -451,10 +457,15 @@ export const ApplicationsPage: React.FC = () => {
           {filtered.map((app) => (
             <div
               key={app.id}
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-colors duration-200 hover:border-slate-300"
+              className={`rounded-xl border bg-white p-4 shadow-sm transition-colors duration-200 hover:border-slate-300 ${
+                sel.selecting && sel.selected.has(app.id) ? 'border-indigo-400 ring-1 ring-indigo-300' : 'border-slate-200'
+              }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
+                {sel.selecting && (
+                  <SelectBox checked={sel.selected.has(app.id)} onChange={() => sel.toggle(app.id)} label={`${app.company} ${app.jobTitle}`} />
+                )}
+                <div className={sel.selecting ? 'min-w-0 flex-1' : undefined}>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="hidden font-mono text-xs font-semibold text-indigo-600 sm:inline">{app.id}</span>
                     {app.linkedOpportunityId && (
@@ -546,6 +557,44 @@ export const ApplicationsPage: React.FC = () => {
             </div>
           ))}
         </div>
+      )}
+      {sel.selecting && (
+        <SelectionBar
+          isZh={isZh}
+          count={sel.selected.size}
+          total={filtered.length}
+          onSelectAll={() => sel.setSelected(new Set(filtered.map((a) => a.id)))}
+          onClear={() => sel.setSelected(new Set())}
+          onClose={sel.stop}
+          actions={[
+            {
+              label: isZh ? '標記已撤回' : 'Mark withdrawn',
+              onClick: () => {
+                const ids = [...sel.selected];
+                ids.forEach((id) => updateApplication(id, { status: 'Withdrawn' }));
+                toast({ message: isZh ? `已將 ${ids.length} 個申請標記為已撤回` : `Marked ${ids.length} applications withdrawn` });
+                sel.stop();
+              }
+            },
+            {
+              label: isZh ? '刪除' : 'Delete',
+              danger: true,
+              onClick: async () => {
+                const ids = [...sel.selected];
+                const ok = await confirmSheet({
+                  title: isZh ? `刪除 ${ids.length} 個申請？` : `Delete ${ids.length} applications?`,
+                  body: isZh ? '你個 Google Sheet 亦會同步刪除。刪除後可以即刻撳「復原」。' : 'They are also removed from your Google Sheet. You can undo right after.',
+                  confirmLabel: isZh ? '刪除' : 'Delete',
+                  danger: true
+                });
+                if (!ok) return;
+                const undo = deleteMany('applications', ids);
+                toast({ message: isZh ? `已刪除 ${ids.length} 個申請` : `Deleted ${ids.length} applications`, actionLabel: isZh ? '復原' : 'Undo', onAction: undo });
+                sel.stop();
+              }
+            }
+          ]}
+        />
       )}
     </div>
   );

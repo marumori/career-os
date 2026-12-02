@@ -5,6 +5,7 @@ import { checkSheetAccess, isPrivate, readSheetAccess, SheetAccess } from '../..
 import { readAppLock, saveAppLock } from '../../lib/security/appLock';
 import { maskEmail, readWorkspaceOwner } from '../../lib/storage/workspaceOwner';
 import { hasLiveGoogleToken } from '../../lib/google/oauth';
+import { DeleteEverything } from './DeleteEverything';
 
 export function useSheetAccess(): SheetAccess | null {
   const [a, setA] = useState<SheetAccess | null>(() => readSheetAccess());
@@ -191,6 +192,8 @@ export const SecurityCard: React.FC = () => {
             </li>
           </ul>
         </details>
+
+        <DeleteEverything />
       </div>
     </div>
   );
