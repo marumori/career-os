@@ -207,6 +207,9 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   lastLoadedAt: new Date().toISOString()
 };
 
+/** Where a message shared from another app waits for the Job Updates page. */
+export const SHARED_TEXT_KEY = 'career_os_shared_text';
+
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [data, setData] = useState<WorkspaceData>(EMPTY_WORKSPACE);
   const [refreshState, setRefreshState] = useState<RefreshState>('loading');
@@ -427,6 +430,21 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // browsers never send to the server. (Query params kept for old bookmarklets.)
       const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
       const param = (k: string) => hashParams.get(k) ?? url.searchParams.get(k);
+
+      // Text shared from another app (e.g. a WhatsApp message) via the share sheet.
+      // It only fills the message box on Job Updates; nothing is saved until the user acts.
+      const shared = hashParams.get('share_text');
+      if (shared !== null) {
+        window.history.replaceState({}, '', '/#/evidence');
+        try {
+          sessionStorage.setItem(SHARED_TEXT_KEY, shared.slice(0, 20000));
+        } catch {
+          /* ignore */
+        }
+        window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'evidence' }));
+        window.dispatchEvent(new CustomEvent('career-os:shared-text'));
+        return;
+      }
 
       // 0) Bulk import from a LinkedIn search results page
       const liBulk = hashParams.get('li_bulk');

@@ -96,6 +96,12 @@ export default {
       return json({ error: 'NOT_FOUND' }, 404);
     }
 
+    // Android "Share to Career OS". The app's service worker normally answers this on the
+    // device; if it isn't active yet, the shared text is dropped here unread.
+    if (url.pathname === '/share-target') {
+      return withSecurityHeaders(new Response(null, { status: 303, headers: { location: '/#/evidence', 'cache-control': 'no-store' } }));
+    }
+
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return withSecurityHeaders(new Response('Method Not Allowed', { status: 405 }));
     }
