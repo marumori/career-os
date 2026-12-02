@@ -56,6 +56,8 @@ import {
   findOrCreateCareerSpreadsheet,
 } from '../lib/google/sheetsSync';
 import { syncWithSheet } from '../lib/google/sync';
+import { markUnlocked } from '../lib/security/appLock';
+import { maybeCheckSheetAccess } from '../lib/google/sheetSecurity';
 import { checkWorkspaceOwner, clearBrowserWorkspace, maskEmail, readWorkspaceOwner, setWorkspaceOwner } from '../lib/storage/workspaceOwner';
 import {
   clearSyncError,
@@ -282,6 +284,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const r = await syncWithSheet(conn.spreadsheetId);
       setSyncHealth(markSyncOk());
+      void maybeCheckSheetAccess(conn.spreadsheetId, readWorkspaceOwner() ?? conn.userEmail);
       setGoogleConnection(readGoogleConnection());
       reloadSilentlyRef.current?.();
       if (r.newUpdates > 0 || r.sheetEdits > 0 || hadError || reason === 'refresh' || reason === 'reconnect') {
@@ -351,6 +354,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       );
     }
     if (check.firstTime && conn.userEmail) setWorkspaceOwner(conn.userEmail);
+    // Only the owner gets here, so this tab may show the workspace even with the app lock on.
+    if (conn.userEmail) markUnlocked();
     return conn;
   }, []);
 

@@ -19,6 +19,9 @@ import { AiPage } from './modules/ai/AiPage';
 import { SettingsTabs } from './components/SettingsTabs';
 import { isOnboarded, SetupWizard } from './modules/onboarding/SetupWizard';
 import { useWorkspace } from './hooks/useWorkspace';
+import { LockScreen } from './components/LockScreen';
+import { isLocked } from './lib/security/appLock';
+import { readWorkspaceOwner } from './lib/storage/workspaceOwner';
 
 const MODULES: ModuleId[] = [
   'overview', 'opportunities', 'applications', 'actions', 'interviews', 'contacts', 'career',
@@ -75,6 +78,15 @@ const AppShell: React.FC = () => {
     };
   }, [setActiveModule]);
 
+  // App lock: re-evaluated when the lock setting changes or this tab signs in.
+  const [, setLockTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setLockTick((n) => n + 1);
+    window.addEventListener('career-os:app-lock', bump);
+    return () => window.removeEventListener('career-os:app-lock', bump);
+  }, []);
+  const owner = readWorkspaceOwner();
+
   const renderModule = () => {
     switch (activeModule) {
       case 'overview':
@@ -112,6 +124,8 @@ const AppShell: React.FC = () => {
         return <OverviewPage onNavigate={setActiveModule} />;
     }
   };
+
+  if (owner && isLocked(owner)) return <LockScreen owner={owner} />;
 
   return (
     <Layout activeModule={activeModule} onSelectModule={setActiveModule}>

@@ -22,6 +22,8 @@ import { label } from '../../lib/i18n/labels';
 import { quietApplications } from '../../lib/automation/automation';
 import { openApplication } from '../applications/ApplicationDetail';
 import { PatrolStatusCard, useLastPatrol } from '../ai/PatrolStatusCard';
+import { useSheetAccess } from '../integrations/SecurityCard';
+import { isPrivate } from '../../lib/google/sheetSecurity';
 
 const ACTIVE_STATUSES = ['Applied', 'Viewed', 'Screening', 'Interviewing', 'Offer', 'Rejected'];
 
@@ -48,6 +50,7 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     sync
   } = useWorkspace();
   const lastPatrol = useLastPatrol();
+  const sheetAccess = useSheetAccess();
   const [showPath, setShowPath] = useState(false);
   const isZh = data.settings.language === 'zh-HK';
   const L = (en: string, zh: string) => (isZh ? zh : en);
@@ -212,6 +215,21 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           })}
         </div>
       </section>
+
+      {hasGoogle && sheetAccess && !isPrivate(sheetAccess) && (
+        <button
+          type="button"
+          onClick={() => onNavigate('integrations')}
+          className="order-1 flex w-full items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-left shadow-sm"
+        >
+          <ShieldCheck className="h-5 w-5 shrink-0 text-rose-600" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-rose-900">{L('Someone else can reach your Career OS Sheet', '有其他人可以存取你嘅 Career OS Sheet')}</span>
+            <span className="block text-xs text-rose-800">{L('Open Data security to see who and fix it.', '去「資料安全」睇係邊個，同埋點樣修正。')}</span>
+          </span>
+          <ArrowRight className="h-4 w-4 text-rose-600" />
+        </button>
+      )}
 
       {hasGoogle && patrolReady && (
         <section className={compact ? 'order-2' : 'order-3'}>
