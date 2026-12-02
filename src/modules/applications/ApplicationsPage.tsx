@@ -29,6 +29,8 @@ export const ApplicationsPage: React.FC = () => {
     activeApplications,
     activeOpportunities,
     activeCvVersions,
+    updateOpportunity,
+    createLinkedOpportunity,
     createApplication,
     updateApplication,
     deleteApplication
@@ -62,6 +64,15 @@ export const ApplicationsPage: React.FC = () => {
     }
     return map;
   }, [activeCvVersions]);
+
+  // Offers side by side: pay lives on the linked job, so edits here update that job.
+  const offers = useMemo(
+    () =>
+      activeApplications
+        .filter((a) => a.status === 'Offer' || a.status === 'Accepted')
+        .map((a) => ({ app: a, job: activeOpportunities.find((o) => o.id === a.linkedOpportunityId) })),
+    [activeApplications, activeOpportunities]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -360,6 +371,77 @@ export const ApplicationsPage: React.FC = () => {
             </button>
           </div>
         </form>
+      )}
+
+      {offers.length > 0 && (
+        <section className="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-slate-900">
+            {offers.length > 1 ? (isZh ? `比較 ${offers.length} 個 Offer` : `Compare ${offers.length} offers`) : isZh ? '你的 Offer' : 'Your offer'}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {isZh ? '底薪及花紅／佣金記錄在對應職位，在此修改會同步到 Google Sheet。' : 'Pay is kept on the linked job; changes here sync to your Google Sheet.'}
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-xs text-slate-500">
+                  <th className="py-2 pr-3 font-medium">{isZh ? '公司／職位' : 'Company / role'}</th>
+                  <th className="py-2 pr-3 font-medium">{isZh ? '底薪' : 'Base pay'}</th>
+                  <th className="py-2 pr-3 font-medium">{isZh ? '花紅／佣金' : 'Bonus / commission'}</th>
+                  <th className="py-2 font-medium">{isZh ? '地點' : 'Location'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {offers.map(({ app, job }) => (
+                  <tr key={app.id} className="border-b border-slate-50 align-top last:border-0">
+                    <td className="py-2 pr-3">
+                      <button type="button" onClick={() => openApplication(app.id)} className="text-left font-medium text-slate-900 hover:text-indigo-700">
+                        {app.company}
+                      </button>
+                      <div className="text-xs text-slate-500">{app.jobTitle}{app.status === 'Accepted' ? (isZh ? ' · 已接受' : ' · accepted') : ''}</div>
+                    </td>
+                    {job ? (
+                      <>
+                        <td className="py-2 pr-3">
+                          <input
+                            key={`pay-${job.id}-${job.updatedAt}`}
+                            defaultValue={job.salaryRange ?? ''}
+                            onBlur={(e) => e.target.value !== (job.salaryRange ?? '') && updateOpportunity(job.id, { salaryRange: e.target.value || undefined })}
+                            placeholder={isZh ? '例如 HK$55,000 / 月' : 'e.g. HK$55,000 / month'}
+                            aria-label={isZh ? `${app.company} 底薪` : `${app.company} base pay`}
+                            className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+                          />
+                        </td>
+                        <td className="py-2 pr-3">
+                          <input
+                            key={`bonus-${job.id}-${job.updatedAt}`}
+                            defaultValue={job.variablePay ?? ''}
+                            onBlur={(e) => e.target.value !== (job.variablePay ?? '') && updateOpportunity(job.id, { variablePay: e.target.value || undefined })}
+                            placeholder={isZh ? '例如 13 糧 + 2 個月花紅' : 'e.g. 13th month + 2 months bonus'}
+                            aria-label={isZh ? `${app.company} 花紅` : `${app.company} bonus`}
+                            className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+                          />
+                        </td>
+                        <td className="py-2 text-slate-700">{job.location || '—'}</td>
+                      </>
+                    ) : (
+                      <td colSpan={3} className="py-2">
+                        <button
+                          type="button"
+                          onClick={() => createLinkedOpportunity(app.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          {isZh ? '記錄薪酬' : 'Record the pay'}
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {filtered.length === 0 ? (

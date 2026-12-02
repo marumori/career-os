@@ -15,7 +15,7 @@ import {
   suggestStatusFromInterview,
   upsertContactFromSender
 } from '../src/lib/automation/automation';
-import { interviewToIcs } from '../src/lib/calendar/ics';
+import { interviewToGoogleCalendarUrl, interviewToIcs } from '../src/lib/calendar/ics';
 import { localWorkspace } from '../src/lib/storage/localWorkspace';
 import { InterviewRecord } from '../src/types';
 
@@ -106,6 +106,16 @@ describe('automation', () => {
     expect(ics).toContain('SUMMARY:Interview: Swire\\, HK – FC');
     expect(ics).toContain('URL:https://zoom.us/j/1');
     expect(ics.split('\r\n').every((l) => l.length <= 75)).toBe(true);
+  });
+
+  it('opens Google Calendar with the interview filled in at Hong Kong time', () => {
+    const url = new URL(interviewToGoogleCalendarUrl({ id: 'INT-1', company: 'Swire, HK', jobTitle: 'FC', roundName: 'Final', interviewType: 'Panel', scheduledAt: '2026-12-03T14:30', locationOrLink: 'https://zoom.us/j/1', status: 'Scheduled' } as InterviewRecord));
+    expect(url.origin + url.pathname).toBe('https://calendar.google.com/calendar/render');
+    expect(url.searchParams.get('action')).toBe('TEMPLATE');
+    expect(url.searchParams.get('dates')).toBe('20261203T143000/20261203T153000');
+    expect(url.searchParams.get('ctz')).toBe('Asia/Hong_Kong');
+    expect(url.searchParams.get('text')).toBe('Interview: Swire, HK – FC');
+    expect(url.searchParams.get('location')).toBe('https://zoom.us/j/1');
   });
 
   it('counts working days and skips weekends', () => {

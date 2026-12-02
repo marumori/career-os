@@ -5,7 +5,7 @@ import { toast } from '../../components/Feedback';
 import { label } from '../../lib/i18n/labels';
 import { InterviewRecord } from '../../types';
 import { downloadText } from '../../components/CopyButton';
-import { icsFileName, interviewToIcs } from '../../lib/calendar/ics';
+import { icsFileName, interviewToGoogleCalendarUrl, interviewToIcs } from '../../lib/calendar/ics';
 import { openApplication } from '../applications/ApplicationDetail';
 import { InterviewNotesPanel } from './InterviewNotesPanel';
 import { QuestionBankSection } from './QuestionBankSection';
@@ -194,13 +194,22 @@ export const InterviewsPage: React.FC = () => {
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {isZh ? '建立跟進' : 'Add Follow-up'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => downloadText(icsFileName(item), interviewToIcs(item, data.settings.timezone || 'Asia/Hong_Kong'), 'text/calendar')}
+                <a
+                  href={interviewToGoogleCalendarUrl(item, data.settings.timezone || 'Asia/Hong_Kong')}
+                  target="_blank"
+                  rel="noreferrer noopener"
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   <CalendarPlus className="h-3.5 w-3.5" />
-                  {isZh ? '加到日曆' : 'Add to calendar'}
+                  {isZh ? '加到 Google 日曆' : 'Add to Google Calendar'}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => downloadText(icsFileName(item), interviewToIcs(item, data.settings.timezone || 'Asia/Hong_Kong'), 'text/calendar')}
+                  title={isZh ? '下載 .ics，給其他日曆 App' : 'Download .ics for other calendar apps'}
+                  className="rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-50"
+                >
+                  .ics
                 </button>
                 <button type="button" onClick={() => deleteInterview(item.id)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600">
                   <Trash2 className="h-4 w-4" />

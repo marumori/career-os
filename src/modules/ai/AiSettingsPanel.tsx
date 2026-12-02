@@ -18,29 +18,29 @@ const PROVIDERS: { id: AiProvider; en: string; zh: string; hintEn: string; hintZ
     id: 'manual',
     en: 'Use my own AI chat (no key)',
     zh: '用我自己的 AI 對話（無需 Key）',
-    hintEn: 'Career OS writes the prompt, you paste it into Gemini (or ChatGPT / Claude) (or schedule it there). Free and simplest.',
-    hintZh: 'Career OS 幫你寫好 Prompt，你貼到 Gemini（或 ChatGPT／Claude）（或在那邊設為排程任務）。免費、最簡單。'
+    hintEn: 'Career OS writes the prompt, you paste it into the Gemini app (or schedule it there). Free, simplest, and works in Hong Kong.',
+    hintZh: 'Career OS 幫你寫好 Prompt，你貼到 Gemini App（或在那邊設為排程任務）。免費、最簡單，香港可用。'
   },
   {
     id: 'gemini',
     en: 'Gemini API key',
     zh: 'Gemini API Key',
-    hintEn: 'Runs reviews inside the dashboard. Free tier key from Google AI Studio; may not be offered in every region.',
-    hintZh: '在儀表板內直接執行。Google AI Studio 有免費額度；部分地區可能未開放。'
+    hintEn: 'Runs reviews inside the dashboard. Not available in Hong Kong: Google AI Studio and the Gemini API are not offered there.',
+    hintZh: '在儀表板內直接執行。香港暫不可用：Google 未向香港開放 AI Studio 及 Gemini API。'
   },
   {
     id: 'openai',
     en: 'OpenAI API key',
     zh: 'OpenAI API Key',
-    hintEn: 'Pay-as-you-go key from platform.openai.com (separate from a ChatGPT Plus subscription).',
-    hintZh: '來自 platform.openai.com 的按量付費 Key（與 ChatGPT Plus 訂閱分開）。'
+    hintEn: 'Pay-as-you-go key from platform.openai.com. OpenAI does not support Hong Kong.',
+    hintZh: '來自 platform.openai.com 的按量付費 Key。OpenAI 不支援香港。'
   },
   {
     id: 'anthropic',
     en: 'Claude API key',
     zh: 'Claude API Key',
-    hintEn: 'Pay-as-you-go key from the Anthropic Console (separate from a Claude.ai subscription).',
-    hintZh: '來自 Anthropic Console 的按量付費 Key（與 Claude.ai 訂閱分開）。'
+    hintEn: 'Pay-as-you-go key from the Anthropic Console. Anthropic does not support Hong Kong.',
+    hintZh: '來自 Anthropic Console 的按量付費 Key。Anthropic 不支援香港。'
   }
 ];
 
@@ -105,6 +105,13 @@ export const AiSettingsPanel: React.FC<{ isZh: boolean; onChange?: (s: AiSetting
               </button>
             ))}
           </div>
+          {(settings.manualAssistant === 'chatgpt' || settings.manualAssistant === 'claude') && (
+            <p className="mt-2 text-xs text-amber-700">
+              {isZh
+                ? '注意：ChatGPT 及 Claude 均未正式支援香港，使用 VPN 可能導致帳戶被停用。香港用戶建議使用 Gemini。'
+                : 'Heads up: ChatGPT and Claude are not officially available in Hong Kong, and using a VPN can get an account suspended. Gemini is recommended in Hong Kong.'}
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
