@@ -105,7 +105,7 @@ export const JobDescriptionInput: React.FC<{
 
   return (
     <div className="text-xs">
-      <div className="font-medium text-slate-700">{L('Target job (optional, makes the review specific)', '目標職位（選填，令審閱更有針對性）')}</div>
+      <div className="font-medium text-slate-700">{L('Target job', '目標職位')}</div>
       <div className="mt-1.5 flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
         {tabs.map((t) => (
           <button

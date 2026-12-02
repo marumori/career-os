@@ -17,9 +17,22 @@ import {
 import { deleteCvReview, readCvReviews, saveCvReview, updateCvReview } from '../../lib/storage/cvReviews';
 import { readGoogleConnection } from '../../lib/google/oauth';
 import { uploadCvFileToDrive } from '../../lib/google/driveSync';
-import { hasReviewDraft, JobDescriptionInput } from './JobDescriptionInput';
+import { hasReviewDraft, JobDescriptionInput, REVIEW_JOB_KEY } from './JobDescriptionInput';
+import { ApplicationKitPanel } from './ApplicationKitPanel';
 
 const ANSWER_KEY = 'career_os_v5_review_answer_draft';
+const TAB_KEY = 'career_os_v7_cv_tab';
+type CvTab = 'kit' | 'review';
+
+function initialTab(): CvTab {
+  try {
+    // Arriving from a job ("Tailor CV") opens the application kit.
+    if (sessionStorage.getItem(REVIEW_JOB_KEY)) return 'kit';
+    return sessionStorage.getItem(TAB_KEY) === 'review' ? 'review' : 'kit';
+  } catch {
+    return 'kit';
+  }
+}
 
 export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ onNavigate }) => {
   const { data, activeCvVersions, primaryCv, addCvFromFile, activeOpportunities } = useWorkspace();
@@ -28,6 +41,15 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
   const inApp = canRunInApp(ai);
 
   const reviewable = useMemo(() => activeCvVersions.filter((c) => c.markdown && c.markdown.trim()), [activeCvVersions]);
+  const [tab, setTabRaw] = useState<CvTab>(initialTab);
+  const setTab = (t: CvTab) => {
+    setTabRaw(t);
+    try {
+      sessionStorage.setItem(TAB_KEY, t);
+    } catch {
+      /* ignore */
+    }
+  };
   const [cvId, setCvId] = useState<string>(primaryCv?.markdown ? primaryCv.id : reviewable[0]?.id ?? '');
   const [jd, setJd] = useState('');
   const [pasted, setPastedRaw] = useState(() => {
@@ -145,6 +167,13 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     }
   };
 
+  const saveCvVersion = async (label: string, md: string) => {
+    const res = await addCvFromFile(new File([md], `${label}.md`, { type: 'text/markdown' }), { label, makePrimary: false });
+    if (res.cv) {
+      toast(isZh ? `已存為新 CV 版本「${label}」` : `Saved as a new CV version "${label}"`);
+    }
+  };
+
   const assistantUrl = MANUAL_ASSISTANT_URLS[ai.manualAssistant];
   const chatName = assistantName(ai);
 
@@ -152,11 +181,11 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">{isZh ? 'CV 審閱' : 'CV Review'}</h1>
+          <h1 className="text-xl font-bold text-slate-900">{isZh ? 'CV 及求職信' : 'CV & cover letter'}</h1>
           <p className="text-sm text-slate-500">
             {isZh
-              ? '由 HR 及招聘經理角度看你的 CV：合適職銜、關鍵字、扣分位、逐步修改，以及改寫好的一頁 CV。'
-              : 'Works on any CV version: 20 matching job titles, ATS keywords, 10-second red flags, step-by-step fixes, tools & skills gap, and a rewritten one-page CV.'}
+              ? '揀 CV 同職位，然後度身改寫 CV、寫求職信，或者由 HR 角度審閱成份 CV。'
+              : 'Pick a CV and a job, then tailor the CV, write the cover letter, or get a full HR review of the CV.'}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
@@ -209,7 +238,49 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
             <JobDescriptionInput isZh={isZh} jobs={activeOpportunities} inApp={inApp} onChange={setJd} />
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div role="tablist" className="mt-5 flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+            {(
+              [
+                ['kit', isZh ? '度身 CV 及求職信' : 'Tailor CV & letter'],
+                ['review', isZh ? '全面審閱 CV' : 'Full CV review']
+              ] as [CvTab, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`flex-1 rounded-md px-3 py-1.5 font-medium ${tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'kit' && cv && (
+            <div className="mt-4">
+              <ApplicationKitPanel
+                isZh={isZh}
+                cv={cv}
+                jd={jd}
+                jobLabel={jdTitle}
+                profile={data.careerProfile}
+                ai={ai}
+                inApp={inApp}
+                onSaveCvVersion={saveCvVersion}
+              />
+            </div>
+          )}
+
+          {tab === 'review' && (
+          <>
+          <p className="mt-4 text-xs text-slate-500">
+            {isZh
+              ? '由 HR 及招聘經理角度睇：20 個合適職銜、ATS 關鍵字、十秒扣分位、逐步修改，同改寫好嘅一頁 CV。'
+              : '20 matching job titles, ATS keywords, 10-second red flags, step-by-step fixes, tools & skills gap, and a rewritten one-page CV.'}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {inApp ? (
               <button
                 type="button"
@@ -276,10 +347,12 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
               </button>
             </div>
           )}
+          </>
+          )}
         </div>
       )}
 
-      {reviews.length > 0 && (
+      {tab === 'review' && reviews.length > 0 && (
         <div ref={savedRef} className="grid scroll-mt-20 gap-4 lg:grid-cols-[240px_1fr]">
           <div className="space-y-1.5">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{isZh ? '審閱紀錄' : 'Past reviews'}</div>

@@ -523,7 +523,7 @@ const JobProfile: React.FC<{ target: ProfileTarget; onClose: () => void }> = ({ 
                     <Sparkles className="h-3.5 w-3.5" /> {job.evaluation ? L('Evaluate again', '再評估一次') : L('Should I apply?', '應唔應該申請？')}
                   </button>
                   <button type="button" onClick={reviewCv} className={smallBtn}>
-                    <FileText className="h-3.5 w-3.5" /> {L('Tailor my CV for this job', '為呢份工改寫 CV')}
+                    <FileText className="h-3.5 w-3.5" /> {L('Tailor CV & cover letter', '度身 CV 同求職信')}
                   </button>
                 </div>
                 {showEval && <JobEvaluationPanel opp={job} onClose={() => setShowEval(false)} />}
