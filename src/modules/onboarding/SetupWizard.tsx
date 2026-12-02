@@ -487,7 +487,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               <div className="grid gap-2 sm:grid-cols-2">
                 {[
                   { id: 'cv-review' as ModuleId, en: 'Review my CV first', zh: '先審閱我的 CV' },
-                  { id: 'ai' as ModuleId, en: 'Set up a daily email check', zh: '設定每日郵件檢查' }
+                  { id: 'ai' as ModuleId, en: 'Set up the daily patrol (5 steps)', zh: '設定每日自動巡檢（5 步）' }
                 ].map((a) => (
                   <button
                     key={a.id}

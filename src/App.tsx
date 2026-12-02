@@ -16,6 +16,7 @@ import { SyncAuditPage } from './modules/audit/SyncAuditPage';
 import { IntegrationsPage } from './modules/integrations/IntegrationsPage';
 import { CvReviewPage } from './modules/cvreview/CvReviewPage';
 import { AiPage } from './modules/ai/AiPage';
+import { SettingsTabs } from './components/SettingsTabs';
 import { isOnboarded, SetupWizard } from './modules/onboarding/SetupWizard';
 import { useWorkspace } from './hooks/useWorkspace';
 
@@ -99,11 +100,14 @@ const AppShell: React.FC = () => {
       case 'insights':
         return <InsightsPage />;
       case 'integrations':
-        return <IntegrationsPage />;
       case 'settings':
-        return <SettingsPage />;
       case 'sync-audit':
-        return <SyncAuditPage />;
+        return (
+          <>
+            <SettingsTabs active={activeModule} onSelect={setActiveModule} />
+            {activeModule === 'integrations' ? <IntegrationsPage /> : activeModule === 'sync-audit' ? <SyncAuditPage /> : <SettingsPage />}
+          </>
+        );
       default:
         return <OverviewPage onNavigate={setActiveModule} />;
     }

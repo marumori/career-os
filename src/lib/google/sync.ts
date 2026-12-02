@@ -1,6 +1,7 @@
 import { dismissRecoveryIssues, localWorkspace, readRecoveryIssues } from '../storage/localWorkspace';
 import { appendAuditEvent, mergeAuditLogs } from '../audit/auditService';
 import { readAutoApplyUpdates } from '../updates/updates';
+import { saveLastPatrol } from '../patrol/patrolStatus';
 import { readSheetChanges, SheetChangedError, writeWorkspaceToSheets } from './sheetsSync';
 
 export type SyncSummary = {
@@ -22,6 +23,7 @@ async function syncOnce(spreadsheetId: string): Promise<SyncSummary> {
     return Object.keys(renamed).length ? localWorkspace.loadAll() : undefined;
   });
   localWorkspace.mergeFromRemote(changes);
+  saveLastPatrol(changes.lastPatrol);
   mergeAuditLogs(changes.audit);
   let autoApplied = 0;
   if (readAutoApplyUpdates()) {
