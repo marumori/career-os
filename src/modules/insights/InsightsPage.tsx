@@ -304,8 +304,8 @@ export const InsightsPage: React.FC = () => {
       </section>
 
       {drill && (
-        <div className="fixed inset-0 z-[64] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => setDrill(null)}>
-          <div role="dialog" aria-modal="true" aria-label={drill.title} onClick={(e) => e.stopPropagation()} className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+        <div className="fixed inset-0 z-[64] flex animate-fade items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => setDrill(null)}>
+          <div role="dialog" aria-modal="true" aria-label={drill.title} onClick={(e) => e.stopPropagation()} className="flex max-h-[80vh] w-full max-w-lg animate-sheet flex-col rounded-t-3xl bg-white shadow-2xl sm:animate-dialog sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 p-4">
               <h3 className="text-base font-semibold text-slate-900">
                 {drill.title} <span className="font-mono text-sm text-slate-400">({drill.ids.length})</span>

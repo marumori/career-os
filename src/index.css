@@ -22,6 +22,14 @@
   h3 {
     text-wrap: balance;
   }
+  /* Long emails, links and job titles wrap instead of pushing the page sideways. */
+  body {
+    overflow-wrap: break-word;
+  }
+  /* Grid children may shrink below their content, so one long word can't widen a column. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
   p {
     text-wrap: pretty;
   }

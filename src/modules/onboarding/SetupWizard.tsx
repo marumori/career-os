@@ -172,8 +172,8 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
-      <div className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:rounded-2xl">
+    <div className="fixed inset-0 z-50 flex animate-fade items-stretch justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
+      <div className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:animate-dialog sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:pt-2">
           <div className="flex items-center gap-2 text-xs text-slate-500">
             {STEPS.slice(1, -1).map((s, i) => (

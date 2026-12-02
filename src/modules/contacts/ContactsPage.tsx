@@ -45,9 +45,11 @@ export const ContactsPage: React.FC = () => {
             {isZh ? '集中管理獵頭、招聘經理與內推人脈記錄。' : 'Manage recruiters, hiring managers, referrals, and contact history.'}
           </p>
         </div>
-        <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
-          {activeContacts.length} {isZh ? '位聯絡人' : 'contacts'}
-        </span>
+        {activeContacts.length > 0 && (
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
+            {activeContacts.length} {isZh ? '位聯絡人' : activeContacts.length === 1 ? 'contact' : 'contacts'}
+          </span>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">

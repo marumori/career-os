@@ -314,9 +314,9 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
       )}
       </div>
 
-      <div className="order-4 grid gap-4 lg:grid-cols-2">
+      <div className="order-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Pipeline */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">{L('Applications in progress', '進行中的申請')}</h2>
             <button type="button" onClick={() => onNavigate('applications')} className="text-xs font-medium text-indigo-600 hover:underline">
@@ -361,7 +361,7 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
         </section>
 
         {/* Next actions */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">{L('Coming up', '即將要做')}</h2>
             <button type="button" onClick={() => onNavigate('actions')} className="text-xs font-medium text-indigo-600 hover:underline">
