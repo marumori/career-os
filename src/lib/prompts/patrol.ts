@@ -56,6 +56,8 @@ export interface PatrolPromptInput {
   statuses?: string[];
   /** Follow-up timing; when missing the follow-up section is left out. */
   settings?: WorkspaceSettings;
+  /** The Google account connected to Career OS (the Gmail the patrol can read). */
+  accountEmail?: string | null;
 }
 
 /** The follow-up section of the patrol prompt, from the user's per-status timing. */
@@ -142,7 +144,7 @@ export function presetForLocation(location: string): (typeof SOURCE_PRESETS)[str
 
 const or = (v: string | undefined, fallback: string) => (v && v.trim() ? v.trim() : fallback);
 
-export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant, statuses: statusList, settings }: PatrolPromptInput): string {
+export function buildPatrolPrompt({ profile, sources, spreadsheetId, atsKeywords, assistant, statuses: statusList, settings, accountEmail }: PatrolPromptInput): string {
   const statuses = (statusList?.length ? statusList : ['Applied', 'Screening', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn']).join(' / ');
   const g = profile.patrolGates;
   const location = or(profile.preferredLocation, 'Hong Kong');
@@ -209,8 +211,9 @@ ${rubric.unknownPayMax !== null ? `- 薪酬或年假未知時最高 ${rubric.unk
 - Google Sheet ID: ${sheet}。任何寫入前先讀最新值，寫入後讀回核對；只修改本任務授權欄位。
 
 【資料巡檢】
-1) 求職郵件（收件匣及 Sent）：${or(sources.emailAccounts, '<填寫你的求職電郵帳戶 / add your job-search email accounts>')}。搜尋公司名${sources.companiesToWatch.trim() ? `（${sources.companiesToWatch.trim()}）` : ''}、interview、application、unfortunately、regret、invitation、recruiter 名等求職關鍵字；核對近14日已傳送 CV 的收件人、公司、職位、日期及退信狀態。
-2) 訊息：${or(sources.chatSources, '（未設定，略過 / not set, skip）')}${sources.recruiterNames.trim() ? `：只搜尋已知 recruiter/公司對話（${sources.recruiterNames.trim()}），只讀取求職相關訊息。` : '。'}
+0) 自動建立搜尋名單（不需使用者手填）：先讀 ${SHEET_TABS.tracker} 及 ${SHEET_TABS.toApply} 的 Company、Contact、Agency 欄，以及 ${SHEET_TABS.updates} 近 60 日的 From，整理出要留意的公司、recruiter、獵頭公司及其電郵網域${sources.companiesToWatch.trim() || sources.recruiterNames.trim() ? `；另加使用者補充：${[sources.companiesToWatch.trim(), sources.recruiterNames.trim()].filter(Boolean).join('、')}` : ''}。之後各步驟都用這份名單搜尋。
+1) 求職郵件（收件匣及 Sent）：${or(sources.emailAccounts, accountEmail ? `${accountEmail}（連接 Career OS 的 Gmail）` : '你可讀取的 Gmail')}。使用者可能把其他郵箱（第二個 Gmail、Outlook、公司或學校電郵）自動轉寄到這個 Gmail：轉寄郵件一樣要檢查，以原寄件人及原收件郵箱為準。搜尋第 0 步名單內的公司、recruiter 及網域，加上 interview、application、unfortunately、regret、invitation、offer、assessment 等求職關鍵字；名單以外但明顯是求職相關的新寄件人（獵頭、HR、ATS 系統如 Workday／SuccessFactors／Greenhouse）亦要納入，並在報告列出新發現的寄件人。核對近14日已傳送 CV 的收件人、公司、職位、日期及退信狀態。
+2) 訊息：${or(sources.chatSources, 'WhatsApp／WeChat 等無法自動讀取，略過（使用者會用 Career OS 的分享功能加入）')}${sources.chatSources.trim() ? '：只搜尋第 0 步名單內的 recruiter／公司對話，只讀取求職相關訊息。' : '。'}
 3) 求職平台：${or(sources.portals, 'LinkedIn Jobs Tracker (Applied/Interview)')}。
 4) 平台通知郵件（毋須登入平台，亦適用於無法登入 LinkedIn 的排程 AI）：在同一郵箱搜尋 LinkedIn（寄件人含 linkedin.com，例如 jobs-noreply、messages-noreply、inmail-hit-reply）及其他求職網站的通知，讀取「申請已遞交／已被查看／狀態更新」、recruiter 訊息或 InMail 提醒，按公司及職位配對 Tracker；不能確定是哪個申請就把 Matched ID 留空，交由使用者確認。通知只有摘要時照摘要記錄，不猜測全文。
 ${loginShort}

@@ -88,3 +88,18 @@ describe('patrol prompt notification emails', () => {
     expect(prompt).toContain('linkedin.com');
   });
 });
+
+describe('patrol prompt mailboxes', () => {
+  it('needs nothing filled in: uses the connected Gmail and builds its own watch list from the Sheet', () => {
+    const prompt = buildPatrolPrompt({ profile, sources: DEFAULT_PATROL_SOURCES, spreadsheetId: 'SHEET', atsKeywords: [], assistant: 'gemini', accountEmail: 'me@gmail.com' });
+    expect(prompt).toContain('me@gmail.com（連接 Career OS 的 Gmail）');
+    expect(prompt).toContain('Company、Contact、Agency');
+    expect(prompt).toContain('轉寄郵件一樣要檢查');
+    expect(prompt).not.toContain('<填寫你的求職電郵帳戶');
+  });
+
+  it('adds the user\'s extra companies and recruiters to the automatic list', () => {
+    const prompt = build(profile, { ...DEFAULT_PATROL_SOURCES, companiesToWatch: 'Acme', recruiterNames: 'Sam (Agency A)' });
+    expect(prompt).toContain('另加使用者補充：Acme、Sam (Agency A)');
+  });
+});
