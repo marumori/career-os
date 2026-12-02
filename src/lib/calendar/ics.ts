@@ -77,3 +77,28 @@ export function interviewToIcs(iv: InterviewRecord, timezone = 'Asia/Hong_Kong',
 
 export const icsFileName = (iv: InterviewRecord) =>
   `interview-${iv.company.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'career-os'}-${iv.scheduledAt.slice(0, 10)}.ics`;
+
+/**
+ * A link that opens Google Calendar's "new event" page already filled in. Nothing is
+ * written until the user presses Save there, and no extra Google permission is needed.
+ */
+export function interviewToGoogleCalendarUrl(iv: InterviewRecord, timezone = 'Asia/Hong_Kong', minutes = 60): string {
+  const isLink = /^https?:\/\//i.test(iv.locationOrLink ?? '');
+  const details = [
+    `${iv.roundName} (${iv.interviewType})`,
+    iv.interviewerNames ? `With: ${iv.interviewerNames}` : '',
+    isLink ? `Join: ${iv.locationOrLink}` : '',
+    iv.prepNotes ? `Prep: ${iv.prepNotes}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `Interview: ${iv.company} – ${iv.jobTitle}`,
+    dates: `${localStamp(iv.scheduledAt)}/${endStamp(iv.scheduledAt, minutes)}`,
+    ctz: timezone
+  });
+  if (details) params.set('details', details);
+  if (iv.locationOrLink) params.set('location', iv.locationOrLink);
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}

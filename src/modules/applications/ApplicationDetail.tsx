@@ -4,7 +4,7 @@ import { useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { downloadText } from '../../components/CopyButton';
 import { toast } from '../../components/Feedback';
-import { icsFileName, interviewToIcs } from '../../lib/calendar/ics';
+import { icsFileName, interviewToGoogleCalendarUrl, interviewToIcs } from '../../lib/calendar/ics';
 import { FollowUpMode, InterviewRecord } from '../../types';
 
 export const OPEN_APPLICATION_EVENT = 'career-os:open-application';
@@ -339,8 +339,17 @@ const ApplicationDetail: React.FC<{ id: string; onClose: () => void }> = ({ id, 
                         <option key={st} value={st}>{label(st, isZh)}</option>
                       ))}
                     </select>
-                    <button type="button" onClick={() => ics(iv)} className={smallBtn} title={L('Add to calendar', '加到日曆')}>
-                      <CalendarPlus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{L('Calendar', '日曆')}</span>
+                    <a
+                      href={interviewToGoogleCalendarUrl(iv, data.settings.timezone || 'Asia/Hong_Kong')}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className={smallBtn}
+                      title={L('Add to Google Calendar', '加到 Google 日曆')}
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{L('Google Calendar', 'Google 日曆')}</span>
+                    </a>
+                    <button type="button" onClick={() => ics(iv)} className={smallBtn} title={L('Download .ics for other calendar apps', '下載 .ics，給其他日曆 App')}>
+                      .ics
                     </button>
                   </li>
                 ))}

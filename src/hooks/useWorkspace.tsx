@@ -124,6 +124,8 @@ interface WorkspaceContextValue {
   createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   deleteOpportunity: (id: string) => void;
+  /** Makes a job record for an application that has none (e.g. added by hand), and links them. */
+  createLinkedOpportunity: (applicationId: string, patch?: Partial<Opportunity>) => void;
   createApplication: (input: Omit<Application, 'id' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deletedAt'>) => Application | null;
   updateApplication: (id: string, patch: Partial<Application>, isMeaningfulActivity?: boolean) => void;
   deleteApplication: (id: string) => void;
@@ -898,6 +900,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     createOpportunity: (input) => safeRun(() => localWorkspace.createOpportunity(input), true),
     updateOpportunity: (id, patch) => safeRun(() => localWorkspace.updateOpportunity(id, patch), true),
     deleteOpportunity: (id) => safeRun(() => localWorkspace.softDeleteOpportunity(id), true),
+    createLinkedOpportunity: (applicationId, patch = {}) =>
+      safeRun(() => {
+        const app = localWorkspace.loadAll().applications.find((a) => a.id === applicationId);
+        if (!app || app.linkedOpportunityId) return;
+        const job = localWorkspace.createOpportunity({
+          company: app.company,
+          jobTitle: app.jobTitle,
+          opportunityType: 'Permanent',
+          jobSource: app.applicationChannel || 'Other',
+          location: '',
+          status: 'Applied',
+          linkedApplicationId: app.id,
+          ...patch
+        });
+        localWorkspace.updateApplication(app.id, { linkedOpportunityId: job.id }, false);
+      }, true),
     createApplication: (input) => {
       setErrorMessage(null);
       try {
