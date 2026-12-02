@@ -26,6 +26,7 @@ import { LocalWorkspaceBanner } from './LocalWorkspaceBanner';
 import { FeedbackHost } from './Feedback';
 import { ApplicationDetailHost } from '../modules/applications/ApplicationDetail';
 import { ErrorBanner, RefreshButton } from './StateViews';
+import { SETTINGS_SECTIONS } from './SettingsTabs';
 
 interface LayoutProps {
   activeModule: ModuleId;
@@ -58,9 +59,7 @@ const MORE_MODULES: ModuleId[] = [
   'contacts',
   'insights',
   'ai',
-  'integrations',
-  'settings',
-  'sync-audit'
+  'settings'
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -68,6 +67,8 @@ export const Layout: React.FC<LayoutProps> = ({
   onSelectModule,
   children
 }) => {
+  // Google & sync and the audit log are tabs inside Settings, so the nav lights up Settings for them.
+  const navModule: ModuleId = SETTINGS_SECTIONS.includes(activeModule) ? 'settings' : activeModule;
   const { t, data, googleConnection, overdueActionsCount, setLanguage, errorMessage, refresh, activeEvidenceInbox } =
     useWorkspace();
   const updatesToReview = activeEvidenceInbox.filter((e) => ['Unreviewed', 'Matched', 'Conflict'].includes(e.status)).length;
@@ -79,7 +80,7 @@ export const Layout: React.FC<LayoutProps> = ({
     { label: t.navSections.find, items: ['opportunities', 'cv-review'] },
     { label: t.navSections.track, items: ['applications', 'evidence', 'interviews', 'actions'] },
     { label: t.navSections.profile, items: ['career', 'contacts', 'insights'] },
-    { label: t.navSections.setup, items: ['ai', 'integrations', 'settings', 'sync-audit'] }
+    { label: t.navSections.setup, items: ['ai', 'settings'] }
   ];
 
   const toggleLanguage = () => {
@@ -141,7 +142,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <div className="space-y-0.5">
                 {group.items.map((id) => {
                   const Icon = MODULE_ICONS[id];
-                  const isActive = activeModule === id;
+                  const isActive = navModule === id;
                   return (
                     <button
                       key={id}
@@ -296,7 +297,7 @@ export const Layout: React.FC<LayoutProps> = ({
           type="button"
           onClick={() => setMoreOpen((o) => !o)}
           className={`flex h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium active:scale-95 ${
-            moreOpen || MORE_MODULES.includes(activeModule) ? 'text-indigo-600' : 'text-slate-500'
+            moreOpen || MORE_MODULES.includes(navModule) ? 'text-indigo-600' : 'text-slate-500'
           }`}
         >
           <MoreHorizontal className="h-5 w-5" />
@@ -322,7 +323,7 @@ export const Layout: React.FC<LayoutProps> = ({
             <div className="grid grid-cols-2 gap-2">
               {MORE_MODULES.map((id) => {
                 const Icon = MODULE_ICONS[id];
-                const isActive = activeModule === id;
+                const isActive = navModule === id;
                 return (
                   <button
                     key={id}

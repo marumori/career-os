@@ -3,6 +3,7 @@ import { Bot, CalendarClock, Gauge, Search, ShieldCheck } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CopyButton } from '../../components/CopyButton';
 import { AiSettingsPanel } from './AiSettingsPanel';
+import { PatrolStatusCard, useLastPatrol } from './PatrolStatusCard';
 import { AiSettings, MANUAL_ASSISTANT_URLS, readAiSettings } from '../../lib/ai/providers';
 import {
   buildPatrolPrompt,
@@ -37,7 +38,8 @@ const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
 };
 
 export const AiPage: React.FC = () => {
-  const { data, googleConnection, activeAtsKeywords, updateCareerProfile } = useWorkspace();
+  const { data, googleConnection, activeAtsKeywords, updateCareerProfile, refresh, sync } = useWorkspace();
+  const lastPatrol = useLastPatrol();
   const isZh = data.settings.language === 'zh-HK';
   const [ai, setAi] = useState<AiSettings>(() => readAiSettings());
   const [sources, setSources] = useState<PatrolPersonalSources>(() => readPatrolSources());
@@ -315,31 +317,94 @@ export const AiPage: React.FC = () => {
             {isZh ? '連接 Google 後，你的 Sheet ID 會自動加入 Prompt，AI 才能更新你的 Tracker。' : 'Connect Google so your Sheet ID is added to the prompt and your AI can update your tracker.'}
           </div>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <CopyButton
-            text={prompt}
-            label={isZh ? '複製巡檢 Prompt' : 'Copy patrol prompt'}
-            copiedLabel={isZh ? '已複製' : 'Copied'}
-            onCopied={() => {
-              try {
-                localStorage.setItem('career_os_v5_patrol_copied', new Date().toISOString());
-              } catch {
-                /* ignore */
-              }
-            }}
-          />
-          {chatUrl && (
+        {(() => {
+          const copyBtn = (
+            <CopyButton
+                  text={prompt}
+                  label={isZh ? '複製巡檢 Prompt' : 'Copy patrol prompt'}
+                  copiedLabel={isZh ? '已複製' : 'Copied'}
+                  onCopied={() => {
+                    try {
+                      localStorage.setItem('career_os_v5_patrol_copied', new Date().toISOString());
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                />
+          );
+          const openLink = chatUrl && (
             <a
               href={chatUrl}
               target="_blank"
               rel="noreferrer noopener"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              {isZh ? '開啟我的 AI' : 'Open my AI'}
+              {isZh ? `開啟 ${assistant === 'gemini' ? 'Gemini' : '我的 AI'}` : `Open ${assistant === 'gemini' ? 'Gemini' : 'my AI'}`}
             </a>
-          )}
-        </div>
-        <p className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900">{isZh ? tip.zh : tip.en}</p>
+          );
+          if (assistant !== 'gemini') {
+            return (
+              <>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {copyBtn}
+                  {openLink}
+                </div>
+                <p className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900">{isZh ? tip.zh : tip.en}</p>
+              </>
+            );
+          }
+          const steps: { title: string; body: string; action?: React.ReactNode }[] = [
+            {
+              title: isZh ? '複製巡檢 Prompt' : 'Copy the patrol prompt',
+              body: isZh ? '入面已經有你嘅 Sheet 連結、搜尋條件同評分準則。' : 'It already has your Sheet link, search settings and scoring.',
+              action: copyBtn
+            },
+            {
+              title: isZh ? '打開 Gemini，開啟 Gmail 同 Google Drive' : 'Open Gemini and turn on Gmail and Google Drive',
+              body: isZh
+                ? '用你連接 Career OS 嘅同一個 Google 帳戶。喺 Gemini 設定 →「應用程式」開啟 Gmail 同 Google Drive（Workspace），佢先讀到郵件、寫到你個 Sheet。'
+                : 'Use the same Google account as Career OS. In Gemini settings → Apps, turn on Gmail and Google Drive (Workspace) so it can read mail and write your Sheet.',
+              action: openLink
+            },
+            {
+              title: isZh ? '貼上 Prompt，試跑一次' : 'Paste the prompt and run it once',
+              body: isZh
+                ? '送出之後 Gemini 會即刻巡檢一次，完成後喺 Sheet 嘅「Patrol Log」寫低結果。'
+                : 'Gemini runs the patrol once and writes the result to the Patrol Log tab of your Sheet.'
+            },
+            {
+              title: isZh ? '設定每日自動執行' : 'Make it run every day',
+              body: isZh
+                ? '喺同一個對話講「每日早上 8 點重複呢個任務」，或者喺回覆下面揀排程。之後可以喺 Gemini 設定 →「排程動作」睇到。'
+                : 'In the same chat say "Repeat this every day at 8am", or schedule it from the reply. You can see it later under Scheduled actions in Gemini settings.'
+            },
+            {
+              title: isZh ? '返嚟確認收到結果' : 'Come back and confirm it arrived',
+              body: isZh ? '撳「即刻檢查」，Career OS 會讀你個 Sheet，睇吓有冇收到巡檢結果。' : 'Tap Check now. Career OS reads your Sheet and shows whether the patrol result arrived.'
+            }
+          ];
+          return (
+            <>
+              <ol className="mt-4 space-y-3">
+                {steps.map((st, i) => (
+                  <li key={st.title} className="flex gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-semibold text-white">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-slate-900">{st.title}</div>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{st.body}</p>
+                      {st.action && <div className="mt-2">{st.action}</div>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {googleConnection.spreadsheetId && (
+                <div className="mt-3 sm:pl-9">
+                  <PatrolStatusCard isZh={isZh} run={lastPatrol} checking={sync.status === 'syncing'} onCheck={refresh} />
+                </div>
+              )}
+            </>
+          );
+        })()}
         <details className="mt-3">
           <summary className="cursor-pointer text-xs font-medium text-slate-600">{isZh ? '預覽 Prompt' : 'Preview prompt'}</summary>
           <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 text-[11px] leading-relaxed text-slate-100">{prompt}</pre>

@@ -16,6 +16,7 @@
  * were edited in the sheet (by you or your AI) and win; everything else keeps
  * the newest local copy. Nothing is sent to the Career OS server.
  */
+import { latestPatrolRun, PatrolRun } from '../patrol/patrolStatus';
 import {
   ActionItem,
   Application,
@@ -562,6 +563,8 @@ export interface SheetChanges {
   fingerprint: string;
   /** Audit events stored in the sheet (from all your devices). */
   audit: AuditEvent[];
+  /** The newest run the AI patrol logged in the Patrol Log tab, if any. */
+  lastPatrol: PatrolRun | null;
 }
 
 function rowsToRecords(values: Row[] | undefined): Record<string, string>[] {
@@ -638,12 +641,12 @@ export async function readSheetChanges(
   reconcile?: (snapshot: Snapshot) => WorkspaceData | void
 ): Promise<SheetChanges> {
   const meta = await ensureWorkspaceTabs(spreadsheetId);
-  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history, SHEET_TABS.audit, SHEET_TABS.questions];
+  const tabs = [SHEET_TABS.system, SHEET_TABS.tracker, SHEET_TABS.toApply, SHEET_TABS.updates, SHEET_TABS.interviews, SHEET_TABS.history, SHEET_TABS.audit, SHEET_TABS.questions, SHEET_TABS.patrol];
   const query = tabs.map((t) => `ranges=${encodeURIComponent(`${q(t)}!A:Z`)}`).join('&');
   const res = await sheetsFetch<{ valueRanges?: { values?: Row[] }[] }>(
     `${SHEETS_API}/${spreadsheetId}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE`
   );
-  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV, questionsV] = (res.valueRanges ?? []).map((r) => r.values);
+  const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV, questionsV, patrolV] = (res.valueRanges ?? []).map((r) => r.values);
   // A record edited in the sheet must end up strictly newer than its local copy, or the local
   // merge (newest wins) keeps the stale one when both land in the same millisecond.
   const latestLocal = [
@@ -1009,7 +1012,8 @@ export async function readSheetChanges(
     history: [...rowsToRecords(historyV).map((r) => SHEET_HEADERS.history.map((h) => r[h] ?? '')), ...historyAdds],
     syncedAt: now,
     fingerprint: fingerprint([trackerV, toApplyV, updatesV, interviewsV, questionsV]),
-    audit: auditFromRows(auditV)
+    audit: auditFromRows(auditV),
+    lastPatrol: latestPatrolRun(patrolV)
   };
 }
 

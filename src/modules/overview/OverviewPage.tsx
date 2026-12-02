@@ -21,6 +21,7 @@ import { readCvReviews } from '../../lib/storage/cvReviews';
 import { label } from '../../lib/i18n/labels';
 import { quietApplications } from '../../lib/automation/automation';
 import { openApplication } from '../applications/ApplicationDetail';
+import { PatrolStatusCard, useLastPatrol } from '../ai/PatrolStatusCard';
 
 const ACTIVE_STATUSES = ['Applied', 'Viewed', 'Screening', 'Interviewing', 'Offer', 'Rejected'];
 
@@ -42,8 +43,11 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
     activeEvidenceInbox,
     overdueActionsCount,
     oauthConfigured,
-    createAction
+    createAction,
+    refresh,
+    sync
   } = useWorkspace();
+  const lastPatrol = useLastPatrol();
   const [showPath, setShowPath] = useState(false);
   const isZh = data.settings.language === 'zh-HK';
   const L = (en: string, zh: string) => (isZh ? zh : en);
@@ -51,11 +55,11 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
   const reviewsCount = useMemo(() => readCvReviews().length, []);
   const patrolReady = useMemo(() => {
     try {
-      return Boolean(localStorage.getItem('career_os_v5_patrol_copied')) || activeEvidenceInbox.some((e) => e.sourceChannel === 'AI Patrol');
+      return Boolean(lastPatrol) || Boolean(localStorage.getItem('career_os_v5_patrol_copied')) || activeEvidenceInbox.some((e) => e.sourceChannel === 'AI Patrol');
     } catch {
       return false;
     }
-  }, [activeEvidenceInbox]);
+  }, [activeEvidenceInbox, lastPatrol]);
 
   const quiet = useMemo(() => quietApplications(data).slice(0, 3), [data]);
 
@@ -208,6 +212,18 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           })}
         </div>
       </section>
+
+      {hasGoogle && patrolReady && (
+        <section className={compact ? 'order-2' : 'order-3'}>
+          <PatrolStatusCard
+            isZh={isZh}
+            run={lastPatrol}
+            checking={sync.status === 'syncing'}
+            onCheck={refresh}
+            onFix={() => onNavigate('ai')}
+          />
+        </section>
+      )}
 
       <div className="order-2 flex flex-col items-start gap-2 [&>*]:w-full">
       {/* Journey */}
