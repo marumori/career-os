@@ -42,6 +42,9 @@ function formatHongKongTimestamp(): string {
   return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
 }
 
+/** A list item with a leading separator dot (see the meta row on job cards). */
+const DOT_ITEM = "relative pl-3 before:absolute before:left-1 before:text-slate-300 before:content-['·']";
+
 export const OpportunitiesPage: React.FC = () => {
   const {
     t,
@@ -308,8 +311,8 @@ export const OpportunitiesPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex gap-2">
-      <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap gap-2">
+      <div className="relative min-w-[11rem] flex-1">
         <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
         <input
           type="text"
@@ -325,7 +328,7 @@ export const OpportunitiesPage: React.FC = () => {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'new' | 'fit' | 'eval')}
             aria-label={isZh ? '排序' : 'Sort'}
-            className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700"
+            className="min-h-[38px] shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700"
           >
             <option value="new">{isZh ? '最新' : 'Newest'}</option>
             <option value="fit">{isZh ? 'CV 配對度' : 'Best match'}</option>
@@ -477,7 +480,29 @@ export const OpportunitiesPage: React.FC = () => {
       )}
 
       {filtered.length === 0 ? (
-        <EmptyState />
+        activeOpportunities.length > 0 ? (
+          <EmptyState
+            title={isZh ? '冇符合嘅職位' : 'No matching jobs'}
+            description={isZh ? '試吓改搜尋字眼，或者睇返「全部」。' : 'Try other words, or show all jobs.'}
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setTab('all');
+                }}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {isZh ? '清除搜尋，顯示全部' : 'Clear search, show all'}
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title={isZh ? '仲未有職位' : 'No jobs yet'}
+            description={isZh ? '喺上面貼上職位連結，或者等每日巡檢幫你搵。' : 'Paste a job link above, or let the daily patrol find some.'}
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {filtered.map((opp) => (
@@ -492,14 +517,14 @@ export const OpportunitiesPage: React.FC = () => {
                   {sel.selecting && (
                     <SelectBox checked={sel.selected.has(opp.id)} onChange={() => sel.toggle(opp.id)} label={`${opp.company} ${opp.jobTitle}`} />
                   )}
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="hidden font-mono text-[11px] font-semibold text-indigo-600 sm:inline">
                         {opp.id}
                       </span>
                       {hasCv && typeof opp.atsFitScore === 'number' ? (
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                             opp.atsFitScore >= 70 ? 'bg-emerald-50 text-emerald-700' : opp.atsFitScore >= 45 ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'
                           }`}
                         >
@@ -511,7 +536,7 @@ export const OpportunitiesPage: React.FC = () => {
                       {opp.score !== undefined && (
                         <span
                           title={opp.scoreReason || undefined}
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                             isRecommended(opp.score, rubric) ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500'
                           }`}
                         >
@@ -527,44 +552,42 @@ export const OpportunitiesPage: React.FC = () => {
                       </button>
                     </h3>
                     <div className="text-sm text-slate-600">
-                      {opp.company} · {opp.location}
+                      {[opp.company, opp.location].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
                     {label(opp.status, isZh)}
                   </span>
                 </div>
 
-                <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
-                  <span>{label(opp.opportunityType, isZh)}</span>
-                  <span>·</span>
-                  <span>{label(opp.jobSource, isZh)}</span>
-                  {opp.salaryRange && (
-                    <>
-                      <span>·</span>
-                      <span>{data.settings.currency} {opp.salaryRange}</span>
-                    </>
-                  )}
-                  {opp.variablePay && (
-                    <>
-                      <span>·</span>
-                      <span>+ {opp.variablePay}</span>
-                    </>
-                  )}
-                  {opp.canonicalUrl && (
-                    <>
-                      <span>·</span>
+                {/* Each item carries its dot on the left; the dot of whichever item starts a line is clipped,
+                    so no line ever starts or ends with a stray "·". */}
+                <div className="mt-2 overflow-hidden">
+                  <div className="-ml-3 flex flex-wrap gap-y-1 text-xs text-slate-500">
+                    {[
+                      label(opp.opportunityType, isZh),
+                      label(opp.jobSource, isZh),
+                      opp.salaryRange && (/\$|HKD|RMB|USD/i.test(opp.salaryRange) ? opp.salaryRange : `${data.settings.currency} ${opp.salaryRange}`),
+                      opp.variablePay && `+ ${opp.variablePay}`
+                    ]
+                      .filter(Boolean)
+                      .map((t, i) => (
+                        <span key={i} className={DOT_ITEM}>
+                          {t}
+                        </span>
+                      ))}
+                    {opp.canonicalUrl && (
                       <a
                         href={opp.canonicalUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 text-indigo-600 hover:underline"
+                        className={`inline-flex items-center gap-0.5 whitespace-nowrap text-indigo-600 hover:underline ${DOT_ITEM}`}
                       >
                         <span>{isZh ? '打開職位' : 'Open job'}</span>
                         <ExternalLink className="h-3 w-3" />
                       </a>
-                    </>
-                  )}
+                    )}
+                  </div>
                 </div>
 
                 {opp.notes && !/^\[(已驗證|公開推論)/.test(opp.notes) && (

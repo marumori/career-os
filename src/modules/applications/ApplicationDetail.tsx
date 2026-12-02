@@ -218,7 +218,7 @@ const JobProfile: React.FC<{ target: ProfileTarget; onClose: () => void }> = ({ 
   };
 
   return (
-    <div className="fixed inset-0 z-[65] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[65] flex animate-fade items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -230,7 +230,7 @@ const JobProfile: React.FC<{ target: ProfileTarget; onClose: () => void }> = ({ 
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="font-mono text-[11px] text-slate-400">{[job?.id, app?.id].filter(Boolean).join(' · ')}</p>
-              <h2 className="keep-mobile text-lg font-bold leading-tight text-slate-900">{title}</h2>
+              <h2 className="keep-mobile line-clamp-3 text-lg font-bold leading-tight text-slate-900" title={title}>{title}</h2>
               <p className="flex flex-wrap items-center gap-x-2 text-sm text-slate-600">
                 {company}
                 <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">{statusText}</span>

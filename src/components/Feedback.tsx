@@ -76,7 +76,7 @@ const DuplicateDialog: React.FC<{ ask: DuplicateInput & { resolve: (a: Duplicate
   const toggle = (k: string) => setChosen((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]));
   const short = (v: string) => (v.length > 60 ? `${v.slice(0, 60)}…` : v) || L('(empty)', '（空白）');
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/40 sm:items-center" onClick={() => answer('cancel')}>
+    <div className="fixed inset-0 z-[70] flex animate-fade items-end justify-center bg-slate-900/40 sm:items-center" onClick={() => answer('cancel')}>
       <div
         role="dialog"
         aria-modal="true"
@@ -211,7 +211,7 @@ export const FeedbackHost: React.FC = () => {
       {dup && <DuplicateDialog key={dup.title + dup.existingLabel} ask={dup} isZh={isZh} done={() => setDup(null)} />}
 
       {ask && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/40 sm:items-center" onClick={() => answer(false)}>
+        <div className="fixed inset-0 z-[70] flex animate-fade items-end justify-center bg-slate-900/40 sm:items-center" onClick={() => answer(false)}>
           <div
             role="dialog"
             aria-modal="true"

@@ -116,7 +116,7 @@ export const JobDescriptionInput: React.FC<{
               mode === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
             }`}
           >
-            {t.icon}
+            <span className="hidden sm:inline">{t.icon}</span>
             {t.label}
           </button>
         ))}

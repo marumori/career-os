@@ -177,21 +177,23 @@ export const ApplicationsPage: React.FC = () => {
     const { warning, urgent } = data.settings.followUpUrgencyDays;
     if (days >= urgent) {
       return (
-        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+        <span className="whitespace-nowrap rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700">
           {t.applications.urgencyUrgent} ({days} {t.applications.daysSinceActivity})
         </span>
       );
     }
     if (days >= warning) {
       return (
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+        <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
           {t.applications.urgencyWarning} ({days} {t.applications.daysSinceActivity})
         </span>
       );
     }
+    // On track needs no badge, only a quiet "last update" note.
+    const zh = data.settings.language === 'zh-HK';
     return (
-      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-        {t.applications.urgencyNormal} ({days} {t.applications.daysSinceActivity})
+      <span className="whitespace-nowrap text-[11px] text-slate-400">
+        {days <= 0 ? (zh ? '今日有更新' : 'Updated today') : zh ? `${days} 日前更新` : `Updated ${days}d ago`}
       </span>
     );
   };
@@ -424,11 +426,11 @@ export const ApplicationsPage: React.FC = () => {
               <tbody>
                 {offers.map(({ app, job }) => (
                   <tr key={app.id} className="border-b border-slate-50 align-top last:border-0">
-                    <td className="py-2 pr-3">
-                      <button type="button" onClick={() => openApplication(app.id)} className="text-left font-medium text-slate-900 hover:text-indigo-700">
+                    <td className="max-w-[16rem] py-2 pr-3">
+                      <button type="button" onClick={() => openApplication(app.id)} title={app.company} className="line-clamp-2 text-left font-medium text-slate-900 hover:text-indigo-700">
                         {app.company}
                       </button>
-                      <div className="text-xs text-slate-500">{app.jobTitle}{app.status === 'Accepted' ? (isZh ? ' · 已接受' : ' · accepted') : ''}</div>
+                      <div className="line-clamp-2 text-xs text-slate-500" title={app.jobTitle}>{app.jobTitle}{app.status === 'Accepted' ? (isZh ? ' · 已接受' : ' · accepted') : ''}</div>
                     </td>
                     {job ? (
                       <>
@@ -475,7 +477,42 @@ export const ApplicationsPage: React.FC = () => {
       )}
 
       {filtered.length === 0 ? (
-        <EmptyState />
+        query.trim() || statusFilter ? (
+          <EmptyState
+            title={isZh ? '冇符合嘅申請' : 'No matching applications'}
+            description={isZh ? '試吓改搜尋字眼，或者清除篩選。' : 'Try other words, or clear the filter.'}
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setStatusFilter('');
+                }}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {isZh ? '清除搜尋同篩選' : 'Clear search and filter'}
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title={isZh ? '仲未有申請' : 'No applications yet'}
+            description={
+              isZh
+                ? '喺「職位」撳「我已申請」，申請就會自動出現喺度；或者撳上面「新增申請」。'
+                : 'Tap "I applied" on a job and it shows up here, or use "New application" above.'
+            }
+            action={
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('career-os:navigate', { detail: 'opportunities' }))}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+              >
+                {isZh ? '去職位' : 'Go to jobs'}
+              </button>
+            }
+          />
+        )
       ) : (
         <div className="space-y-3">
           {filtered.map((app) => (

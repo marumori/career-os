@@ -114,7 +114,7 @@ export const InterviewsPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
         >
           <Plus className="h-4 w-4" />
           {isZh ? '新增面試' : 'Add interview'}
@@ -199,11 +199,11 @@ export const InterviewsPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="hidden font-mono text-xs text-slate-400 sm:inline">{item.id}</span>
                   {item.linkedApplicationId ? (
-                    <button type="button" onClick={() => openApplication(item.linkedApplicationId!, 'interviews')} className="text-left font-semibold text-slate-900 hover:text-indigo-700">
+                    <button type="button" onClick={() => openApplication(item.linkedApplicationId!, 'interviews')} className="line-clamp-2 text-left font-semibold text-slate-900 hover:text-indigo-700" title={`${item.company} · ${item.jobTitle}`}>
                       {item.company} · {item.jobTitle} <span className="text-indigo-600">›</span>
                     </button>
                   ) : (
-                    <span className="font-semibold text-slate-900">{item.company} · {item.jobTitle}</span>
+                    <span className="line-clamp-2 font-semibold text-slate-900" title={`${item.company} · ${item.jobTitle}`}>{item.company} · {item.jobTitle}</span>
                   )}
                   {when(item.scheduledAt).rel && upcomingIds.has(item.id) && (
                     <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">{when(item.scheduledAt).rel}</span>
