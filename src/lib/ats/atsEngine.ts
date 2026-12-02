@@ -529,3 +529,22 @@ export function evaluateJobAtsFit(
     rationale: rationaleParts.join(' | ')
   };
 }
+
+/**
+ * Known ATS terms and aliases (plus the user's own terms) that appear in a text,
+ * written as they appear there ("Power BI", "IFRS", "stakeholder management").
+ */
+export function findAtsTermsIn(text: string, customTerms?: string): string[] {
+  const found = new Map<string, string>();
+  for (const item of [...parseCustomAtsTerms(customTerms), ...ALL_CURATED_TERMS]) {
+    for (const c of [item.term, ...item.aliases]) {
+      const key = c.toLowerCase();
+      if (found.has(key) || key.length < 2) continue;
+      const m = new RegExp(`(^|[^a-z0-9])(${escapeRegex(key)})(?=[^a-z0-9]|$)`, 'i').exec(text);
+      if (m) found.set(key, m[2]);
+    }
+  }
+  // Drop a match that sits inside a longer one ("risk" inside "cyber risk").
+  const all = Array.from(found.values());
+  return all.filter((t) => !all.some((o) => o !== t && o.length > t.length && o.toLowerCase().includes(t.toLowerCase())));
+}
