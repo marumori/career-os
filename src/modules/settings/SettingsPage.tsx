@@ -108,9 +108,12 @@ export const SettingsPage: React.FC = () => {
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event('career-os:open-setup'))}
-          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+          className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-left text-xs font-medium text-indigo-700 hover:bg-indigo-50"
         >
-          {data.settings.language === 'zh-HK' ? '重新執行設定精靈' : 'Run setup wizard'}
+          <span className="block">{data.settings.language === 'zh-HK' ? '重新設定 CV、目標職位同 AI' : 'Redo setup: CV, target roles, AI'}</span>
+          <span className="block text-[11px] font-normal text-slate-500">
+            {data.settings.language === 'zh-HK' ? '一步步重新行一次，已有資料唔會刪除' : 'Step by step again; nothing you saved is deleted'}
+          </span>
         </button>
       </div>
 

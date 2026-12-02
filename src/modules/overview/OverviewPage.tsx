@@ -21,6 +21,7 @@ import { readCvReviews } from '../../lib/storage/cvReviews';
 import { label } from '../../lib/i18n/labels';
 import { quietApplications } from '../../lib/automation/automation';
 import { openApplication } from '../applications/ApplicationDetail';
+import { APPS_STATUS_FILTER_KEY } from '../applications/ApplicationsPage';
 import { PatrolStatusCard, useLastPatrol } from '../ai/PatrolStatusCard';
 import { useSheetAccess } from '../integrations/SecurityCard';
 import { isPrivate } from '../../lib/google/sheetSecurity';
@@ -324,13 +325,27 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           </div>
           <div className="grid grid-cols-3 gap-1.5 text-center sm:grid-cols-6">
             {pipeline.map((p, i) => (
-              <div key={p.st} className="rounded-lg bg-slate-50 px-1 py-2.5">
+              <button
+                key={p.st}
+                type="button"
+                disabled={!p.n}
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem(APPS_STATUS_FILTER_KEY, p.st);
+                  } catch {
+                    /* ignore */
+                  }
+                  onNavigate('applications');
+                }}
+                aria-label={L(`${p.n} ${p.st}: show them`, `${p.n} 個${label(p.st, true)}：顯示`)}
+                className="rounded-lg bg-slate-50 px-1 py-2.5 hover:bg-indigo-50 disabled:cursor-default disabled:hover:bg-slate-50"
+              >
                 <div className={`text-lg font-bold tabular-nums ${p.n ? 'text-slate-900' : 'text-slate-300'}`}>{p.n}</div>
                 <div className="truncate text-[11px] text-slate-500">
                   {i > 0 && <span className="mr-0.5 text-slate-300">›</span>}
                   {label(p.st, isZh)}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
           {googleConnection.spreadsheetUrl && (
@@ -362,11 +377,21 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
               {pendingActions.map((act) => {
                 const overdue = act.dueDate < new Date().toISOString().slice(0, 10);
                 return (
-                  <li key={act.id} className="flex items-center justify-between gap-2 py-2 text-xs">
-                    <span className="truncate font-medium text-slate-800">{act.title}</span>
-                    <span className={`shrink-0 ${overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
-                      {formatDateBySetting(act.dueDate, data.settings.dateFormat)}
-                    </span>
+                  <li key={act.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const appId = act.linkedRecordId && (activeApplications.find((a) => a.id === act.linkedRecordId)?.id ?? activeInterviews.find((i) => i.id === act.linkedRecordId)?.linkedApplicationId);
+                        if (appId) openApplication(appId);
+                        else onNavigate('actions');
+                      }}
+                      className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-1 py-2 text-left text-xs hover:bg-slate-50"
+                    >
+                      <span className="truncate font-medium text-slate-800">{act.title}</span>
+                      <span className={`shrink-0 ${overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
+                        {formatDateBySetting(act.dueDate, data.settings.dateFormat)} ›
+                      </span>
+                    </button>
                   </li>
                 );
               })}

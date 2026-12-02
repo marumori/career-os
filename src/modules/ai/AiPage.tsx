@@ -43,6 +43,7 @@ export const AiPage: React.FC = () => {
   const isZh = data.settings.language === 'zh-HK';
   const [ai, setAi] = useState<AiSettings>(() => readAiSettings());
   const [sources, setSources] = useState<PatrolPersonalSources>(() => readPatrolSources());
+  const [tab, setTab] = useState<'setup' | 'search' | 'score' | 'ai'>('setup');
 
   // Where to look is part of the profile (synced across devices); saved when a field loses focus.
   const savedSearch: PatrolSearchConfig = { ...DEFAULT_PATROL_SEARCH, ...(data.careerProfile.patrolSearch ?? {}) };
@@ -139,249 +140,40 @@ export const AiPage: React.FC = () => {
         </span>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Bot className="h-4 w-4 text-indigo-600" />
-          {isZh ? '1. 選擇你的 AI' : '1. Choose your AI'}
-        </h2>
-        <AiSettingsPanel isZh={isZh} onChange={setAi} />
-      </section>
+      <div role="tablist" className="-mx-4 flex gap-1 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        {([
+          ['setup', isZh ? '① 設定每日巡檢' : '① Set up the patrol'],
+          ['search', isZh ? '② 搵職位範圍' : '② Where to look'],
+          ['score', isZh ? '③ 評分準則' : '③ Scoring'],
+          ['ai', isZh ? '④ 用邊個 AI' : '④ Which AI']
+        ] as const).map(([id, text]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium ${
+              tab === id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      <p className="-mt-2 text-xs text-slate-500">
+        {isZh
+          ? '一般只需要做 ①。②、③ 已經按你嘅 CV 同目標職位預設好，想微調先改；改完記得返 ① 重新複製 Prompt 去 Gemini。'
+          : 'Most people only need ①. ② and ③ are preset from your CV and target roles; if you change them, copy the prompt again in ① and update it in Gemini.'}
+      </p>
 
+      {tab === 'setup' && (
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <CalendarClock className="h-4 w-4 text-indigo-600" />
-          {isZh ? '2. 每日求職巡檢 Prompt' : '2. Daily job-search patrol prompt'}
-        </h2>
         <p className="mb-4 text-xs text-slate-500">
           {isZh
             ? '由你的 Career OS 設定（目標職位、薪酬門檻、排除條件、ATS 關鍵字、Sheet ID）自動生成。你自己補充嘅來源只存喺呢個瀏覽器。'
             : 'Built from your Career OS settings (target roles, salary gate, exclusions, ATS keywords, Sheet ID). Anything you add yourself stays in this browser only.'}
         </p>
-        {(() => {
-          const companies = new Set(
-            [...activeApplications, ...activeOpportunities].map((r) => r.company.trim()).filter(Boolean)
-          );
-          const people = new Set(
-            [
-              ...activeApplications.map((a) => a.agency?.trim() ?? ''),
-              ...activeContacts.map((c) => c.fullName.trim())
-            ].filter(Boolean)
-          );
-          const rows: { label: string; value: string }[] = [
-            {
-              label: isZh ? '郵箱' : 'Mailbox',
-              value: googleConnection.userEmail
-                ? isZh ? `${googleConnection.userEmail}（收件匣及寄件備份）` : `${googleConnection.userEmail} (inbox and sent)`
-                : isZh ? '你登入 Gemini 嘅 Gmail' : 'The Gmail you use in Gemini'
-            },
-            {
-              label: isZh ? '公司及 recruiter' : 'Companies and recruiters',
-              value: isZh
-                ? `每次由你個 Sheet 自動讀取（而家 ${companies.size} 間公司、${people.size} 個 recruiter／獵頭），另外會自己搵新嘅求職寄件人`
-                : `Read from your Sheet on every run (now ${companies.size} companies, ${people.size} recruiters or agencies), plus any new job-related senders it finds`
-            },
-            {
-              label: 'LinkedIn / JobsDB',
-              value: isZh ? '讀佢哋寄去你 Gmail 嘅通知（申請狀態、recruiter 訊息），唔使登入' : 'Reads the notification emails they send to your Gmail, no sign-in needed'
-            },
-            {
-              label: 'WhatsApp',
-              value: isZh ? 'AI 讀唔到，喺 WhatsApp 撳「分享」去 Career OS 就得' : 'AI cannot read it. Share the message to Career OS from WhatsApp'
-            }
-          ];
-          return (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
-                <div className="text-xs font-semibold text-emerald-900">{isZh ? '自動掃描範圍（唔使填）' : 'What it scans automatically (nothing to fill in)'}</div>
-                <dl className="mt-2 space-y-1.5">
-                  {rows.map((r) => (
-                    <div key={r.label} className="grid gap-x-3 text-xs sm:grid-cols-[9rem_1fr]">
-                      <dt className="font-medium text-slate-700">{r.label}</dt>
-                      <dd className="text-slate-600">{r.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-              <details className="rounded-xl border border-slate-200 p-3">
-                <summary className="cursor-pointer text-xs font-medium text-slate-700">
-                  {isZh ? '有多過一個郵箱？（例如 Outlook、第二個 Gmail）' : 'More than one mailbox? (e.g. Outlook, a second Gmail)'}
-                </summary>
-                <div className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-600">
-                  <p>
-                    {isZh
-                      ? 'Gemini 只讀到你登入嗰個 Gmail。將其他郵箱設定「自動轉寄」去呢個 Gmail，巡檢就會一齊掃，唔使逐個郵箱設定。只需要做一次：'
-                      : 'Gemini can only read the Gmail you sign in with. Set your other mailboxes to forward to it and the patrol covers them all. One-time setup:'}
-                  </p>
-                  <ul className="list-disc space-y-1 pl-4">
-                    <li>{isZh ? '第二個 Gmail：設定 →「轉寄和 POP/IMAP」→ 新增轉寄地址，填你主要嘅 Gmail。' : 'Second Gmail: Settings → Forwarding and POP/IMAP → Add a forwarding address.'}</li>
-                    <li>{isZh ? 'Outlook / Hotmail：設定 → 郵件 →「轉寄」→ 開啟並填你主要嘅 Gmail。' : 'Outlook / Hotmail: Settings → Mail → Forwarding → turn on and enter your main Gmail.'}</li>
-                    <li>{isZh ? 'Yahoo：免費版已取消自動轉寄，要用 Yahoo Mail Plus，或者喺 Yahoo 手動轉寄重要郵件。' : 'Yahoo: auto-forwarding needs Yahoo Mail Plus; otherwise forward important emails by hand.'}</li>
-                    <li>{isZh ? '公司電郵：好多公司禁止轉寄出外，請先睇公司政策。' : 'Work email: many employers block forwarding outside. Check your policy first.'}</li>
-                  </ul>
-                </div>
-              </details>
-              <details className="rounded-xl border border-slate-200 p-3">
-                <summary className="cursor-pointer text-xs font-medium text-slate-700">{isZh ? '自己補充（選填）' : 'Add your own (optional)'}</summary>
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          {field('emailAccounts', 'Other mailboxes forwarded to this Gmail', '已轉寄到呢個 Gmail 嘅其他郵箱', 'e.g. me@outlook.com, me2@gmail.com')}
-          {field('chatSources', 'Chat apps to check (optional)', '要檢查的訊息 App（選填）', 'e.g. WhatsApp Web')}
-          {field('recruiterNames', 'Extra recruiters', '額外 recruiter', 'e.g. Alex (Agency A), Sam')}
-          {field('companiesToWatch', 'Extra companies to watch', '額外要留意嘅公司', 'e.g. Company A, Company B')}
-          <div className="md:col-span-2">
-            {field('portals', 'Job portals to check', '要檢查的求職平台', 'LinkedIn Jobs Tracker; Michael Page applied jobs; …')}
-          </div>
-          <label className="block text-xs font-medium text-slate-700 md:col-span-2">
-            {isZh ? '遇到登入頁時' : 'When a site asks to sign in'}
-            <select
-              value={sources.loginBehaviour ?? 'ask'}
-              onChange={(e) => setField('loginBehaviour', e.target.value as 'ask' | 'skip')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="ask">{isZh ? '請我登入（適合我在場時執行的排程）' : 'Ask me to sign in (when I am around)'}</option>
-              <option value="skip">{isZh ? '跳過該來源並記錄（適合無人看管的排程）' : 'Skip that source and log it (unattended runs)'}</option>
-            </select>
-          </label>
-        </div>
-              </details>
-            </div>
-          );
-        })()}
-        <div className="mt-5 rounded-lg border border-slate-200 p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-              <Search className="h-3.5 w-3.5 text-indigo-600" />
-              {isZh ? '到哪裡找新職位' : 'Where to look for new jobs'}
-            </h3>
-            {preset && (
-              <button
-                type="button"
-                onClick={loadPreset}
-                className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
-              >
-                {isZh ? `加入常見${preset.labelZh}顧問公司及求職網站` : `Add common ${preset.label} recruiters and job boards`}
-              </button>
-            )}
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="md:col-span-2">
-              {area(
-                'keywordGroups',
-                'Searches to run (one per line)',
-                '要搜尋的關鍵字（每行一組）',
-                suggestedSearches.join('\n') || '"product manager"\n"product owner" OR "product lead"',
-                isZh
-                  ? `留空則使用目標職位。每組會在 LinkedIn 及以下網站各搜尋一次。`
-                  : 'Leave blank to use your target roles. Each line is searched once on LinkedIn and the sites below.'
-              )}
-            </div>
-            <label className="block text-xs font-medium text-slate-700">
-              {isZh ? '每組最少查看多少個結果' : 'Results to look at per search, at least'}
-              <input
-                type="number"
-                min={10}
-                step={5}
-                value={search.resultsPerGroup}
-                onChange={(e) => setSearch({ ...search, resultsPerGroup: Number(e.target.value) || 0 })}
-                onBlur={() => commitSearch()}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              />
-            </label>
-            <label className="flex items-center gap-2 self-end pb-2 text-xs text-slate-700">
-              <input
-                type="checkbox"
-                checked={search.webSearchSupplement}
-                onChange={(e) => {
-                  const next = { ...search, webSearchSupplement: e.target.checked };
-                  setSearch(next);
-                  commitSearch(next);
-                }}
-                className="rounded border-slate-300"
-              />
-              {isZh ? '容許一般網頁搜尋作補充' : 'Allow general web search as a supplement'}
-            </label>
-            {area('agencySites', 'Recruitment agency sites', '顧問公司網站', 'Agency A\nAgency B')}
-            {area('jobBoards', 'Other job boards', '其他求職網站', 'JobsDB\nIndeed')}
-            <div className="md:col-span-2">
-              {area(
-                'companySites',
-                'Employers whose careers sites to check',
-                '要查看官網職位的公司',
-                'Company A\nCompany B',
-                isZh ? '你的 AI 會使用其官網的職位搜尋（不少使用 Workday 或 SuccessFactors）。' : 'Your AI uses each careers site\'s own search (many run on Workday or SuccessFactors).'
-              )}
-            </div>
-          </div>
-          <p className="mt-2 text-[11px] text-slate-500">
-            {isZh
-              ? '巡檢會逐個來源記錄查看了多少個職位、多少個合資格；未能檢查的來源會列為 Not Checked。這裡的設定會隨你的 Google Sheet 一併同步。'
-              : 'The patrol records how many jobs it looked at and how many qualified for each source; anything it could not check is listed as Not Checked. These settings sync with your Google Sheet.'}
-          </p>
-        </div>
-        <div className="mt-5 rounded-lg border border-slate-200 p-4">
-          <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold text-slate-900">
-            <Gauge className="h-3.5 w-3.5 text-indigo-600" />
-            {isZh ? 'To Apply 評分準則（1–5）' : 'To Apply score (1-5)'}
-          </h3>
-          <p className="mb-3 text-[11px] text-slate-500">
-            {isZh
-              ? '你的 AI 巡檢及「應否申請？」評估都會按這個準則給每個職位打 1–5 分，並寫一句理由。留空則使用預設文字。'
-              : 'Your AI patrol and the "Should I apply?" evaluation give each job a 1-5 score on this scale, with one sentence why. Blank levels use the default wording.'}
-          </p>
-          <div className="space-y-2">
-            {[5, 4, 3, 2, 1].map((n) => (
-              <label key={n} className="flex items-start gap-2 text-xs text-slate-700">
-                <span className="mt-2 w-5 shrink-0 text-center font-semibold text-indigo-700">{n}</span>
-                <input
-                  type="text"
-                  value={rubric.levels[n - 1]}
-                  placeholder={defaultLevels[n - 1]}
-                  onChange={(e) => {
-                    const levels = [...rubric.levels];
-                    levels[n - 1] = e.target.value;
-                    setRubric({ ...rubric, levels });
-                  }}
-                  onBlur={() => commitRubric()}
-                  className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
-              </label>
-            ))}
-          </div>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <label className="block text-xs font-medium text-slate-700">
-              {isZh ? '薪酬或年假未知時最高' : 'Highest score while pay or leave is unknown'}
-              <select
-                value={rubric.unknownPayMax === null ? '' : String(rubric.unknownPayMax)}
-                onChange={(e) => {
-                  const next = { ...rubric, unknownPayMax: e.target.value === '' ? null : Number(e.target.value) };
-                  setRubric(next);
-                  commitRubric(next);
-                }}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              >
-                <option value="">{isZh ? '不設上限' : 'No cap'}</option>
-                {[4, 3, 2].map((n) => (
-                  <option key={n} value={n}>{isZh ? `${n} 分` : n}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-xs font-medium text-slate-700">
-              {isZh ? '多少分或以上才建議申請' : 'Recommend applying from'}
-              <select
-                value={rubric.recommendFrom}
-                onChange={(e) => {
-                  const next = { ...rubric, recommendFrom: Number(e.target.value) };
-                  setRubric(next);
-                  commitRubric(next);
-                }}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              >
-                {[5, 4, 3].map((n) => (
-                  <option key={n} value={n}>{isZh ? `${n} 分` : n}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-        </div>
         {!googleConnection.spreadsheetId && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             {isZh ? '連接 Google 後，你的 Sheet ID 會自動加入 Prompt，AI 才能更新你的 Tracker。' : 'Connect Google so your Sheet ID is added to the prompt and your AI can update your tracker.'}
@@ -475,11 +267,256 @@ export const AiPage: React.FC = () => {
             </>
           );
         })()}
+        <div className="mt-5">
+        {(() => {
+          const companies = new Set(
+            [...activeApplications, ...activeOpportunities].map((r) => r.company.trim()).filter(Boolean)
+          );
+          const people = new Set(
+            [
+              ...activeApplications.map((a) => a.agency?.trim() ?? ''),
+              ...activeContacts.map((c) => c.fullName.trim())
+            ].filter(Boolean)
+          );
+          const rows: { label: string; value: string }[] = [
+            {
+              label: isZh ? '郵箱' : 'Mailbox',
+              value: googleConnection.userEmail
+                ? isZh ? `${googleConnection.userEmail}（收件匣及寄件備份）` : `${googleConnection.userEmail} (inbox and sent)`
+                : isZh ? '你登入 Gemini 嘅 Gmail' : 'The Gmail you use in Gemini'
+            },
+            {
+              label: isZh ? '公司及 recruiter' : 'Companies and recruiters',
+              value: isZh
+                ? `每次由你個 Sheet 自動讀取（而家 ${companies.size} 間公司、${people.size} 個 recruiter／獵頭），另外會自己搵新嘅求職寄件人`
+                : `Read from your Sheet on every run (now ${companies.size} companies, ${people.size} recruiters or agencies), plus any new job-related senders it finds`
+            },
+            {
+              label: 'LinkedIn / JobsDB',
+              value: isZh ? '讀佢哋寄去你 Gmail 嘅通知（申請狀態、recruiter 訊息），唔使登入' : 'Reads the notification emails they send to your Gmail, no sign-in needed'
+            },
+            {
+              label: 'WhatsApp',
+              value: isZh ? 'AI 讀唔到，喺 WhatsApp 撳「分享」去 Career OS 就得' : 'AI cannot read it. Share the message to Career OS from WhatsApp'
+            }
+          ];
+          return (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+                <div className="text-xs font-semibold text-emerald-900">{isZh ? '自動掃描範圍（唔使填）' : 'What it scans automatically (nothing to fill in)'}</div>
+                <dl className="mt-2 space-y-1.5">
+                  {rows.map((r) => (
+                    <div key={r.label} className="grid gap-x-3 text-xs sm:grid-cols-[9rem_1fr]">
+                      <dt className="font-medium text-slate-700">{r.label}</dt>
+                      <dd className="text-slate-600">{r.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <details className="rounded-xl border border-slate-200 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700">
+                  {isZh ? '有多過一個郵箱？（例如 Outlook、第二個 Gmail）' : 'More than one mailbox? (e.g. Outlook, a second Gmail)'}
+                </summary>
+                <div className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-600">
+                  <p>
+                    {isZh
+                      ? 'Gemini 只讀到你登入嗰個 Gmail。將其他郵箱設定「自動轉寄」去呢個 Gmail，巡檢就會一齊掃，唔使逐個郵箱設定。只需要做一次：'
+                      : 'Gemini can only read the Gmail you sign in with. Set your other mailboxes to forward to it and the patrol covers them all. One-time setup:'}
+                  </p>
+                  <ul className="list-disc space-y-1 pl-4">
+                    <li>{isZh ? '第二個 Gmail：設定 →「轉寄和 POP/IMAP」→ 新增轉寄地址，填你主要嘅 Gmail。' : 'Second Gmail: Settings → Forwarding and POP/IMAP → Add a forwarding address.'}</li>
+                    <li>{isZh ? 'Outlook / Hotmail：設定 → 郵件 →「轉寄」→ 開啟並填你主要嘅 Gmail。' : 'Outlook / Hotmail: Settings → Mail → Forwarding → turn on and enter your main Gmail.'}</li>
+                    <li>{isZh ? 'Yahoo：免費版已取消自動轉寄，要用 Yahoo Mail Plus，或者喺 Yahoo 手動轉寄重要郵件。' : 'Yahoo: auto-forwarding needs Yahoo Mail Plus; otherwise forward important emails by hand.'}</li>
+                    <li>{isZh ? '公司電郵：好多公司禁止轉寄出外，請先睇公司政策。' : 'Work email: many employers block forwarding outside. Check your policy first.'}</li>
+                  </ul>
+                </div>
+              </details>
+              <details className="rounded-xl border border-slate-200 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700">{isZh ? '自己補充（選填）' : 'Add your own (optional)'}</summary>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {field('emailAccounts', 'Other mailboxes forwarded to this Gmail', '已轉寄到呢個 Gmail 嘅其他郵箱', 'e.g. me@outlook.com, me2@gmail.com')}
+          {field('chatSources', 'Chat apps to check (optional)', '要檢查的訊息 App（選填）', 'e.g. WhatsApp Web')}
+          {field('recruiterNames', 'Extra recruiters', '額外 recruiter', 'e.g. Alex (Agency A), Sam')}
+          {field('companiesToWatch', 'Extra companies to watch', '額外要留意嘅公司', 'e.g. Company A, Company B')}
+          <div className="md:col-span-2">
+            {field('portals', 'Job portals to check', '要檢查的求職平台', 'LinkedIn Jobs Tracker; Michael Page applied jobs; …')}
+          </div>
+          <label className="block text-xs font-medium text-slate-700 md:col-span-2">
+            {isZh ? '遇到登入頁時' : 'When a site asks to sign in'}
+            <select
+              value={sources.loginBehaviour ?? 'ask'}
+              onChange={(e) => setField('loginBehaviour', e.target.value as 'ask' | 'skip')}
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            >
+              <option value="ask">{isZh ? '請我登入（適合我在場時執行的排程）' : 'Ask me to sign in (when I am around)'}</option>
+              <option value="skip">{isZh ? '跳過該來源並記錄（適合無人看管的排程）' : 'Skip that source and log it (unattended runs)'}</option>
+            </select>
+          </label>
+        </div>
+              </details>
+            </div>
+          );
+        })()}
+        </div>
         <details className="mt-3">
           <summary className="cursor-pointer text-xs font-medium text-slate-600">{isZh ? '預覽 Prompt' : 'Preview prompt'}</summary>
           <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 text-[11px] leading-relaxed text-slate-100">{prompt}</pre>
         </details>
       </section>
+      )}
+      {tab === 'search' && (
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-lg">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+              <Search className="h-3.5 w-3.5 text-indigo-600" />
+              {isZh ? '到哪裡找新職位' : 'Where to look for new jobs'}
+            </h3>
+            {preset && (
+              <button
+                type="button"
+                onClick={loadPreset}
+                className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+              >
+                {isZh ? `加入常見${preset.labelZh}顧問公司及求職網站` : `Add common ${preset.label} recruiters and job boards`}
+              </button>
+            )}
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="md:col-span-2">
+              {area(
+                'keywordGroups',
+                'Searches to run (one per line)',
+                '要搜尋的關鍵字（每行一組）',
+                suggestedSearches.join('\n') || '"product manager"\n"product owner" OR "product lead"',
+                isZh
+                  ? `留空則使用目標職位。每組會在 LinkedIn 及以下網站各搜尋一次。`
+                  : 'Leave blank to use your target roles. Each line is searched once on LinkedIn and the sites below.'
+              )}
+            </div>
+            <label className="block text-xs font-medium text-slate-700">
+              {isZh ? '每組最少查看多少個結果' : 'Results to look at per search, at least'}
+              <input
+                type="number"
+                min={10}
+                step={5}
+                value={search.resultsPerGroup}
+                onChange={(e) => setSearch({ ...search, resultsPerGroup: Number(e.target.value) || 0 })}
+                onBlur={() => commitSearch()}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="flex items-center gap-2 self-end pb-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={search.webSearchSupplement}
+                onChange={(e) => {
+                  const next = { ...search, webSearchSupplement: e.target.checked };
+                  setSearch(next);
+                  commitSearch(next);
+                }}
+                className="rounded border-slate-300"
+              />
+              {isZh ? '容許一般網頁搜尋作補充' : 'Allow general web search as a supplement'}
+            </label>
+            {area('agencySites', 'Recruitment agency sites', '顧問公司網站', 'Agency A\nAgency B')}
+            {area('jobBoards', 'Other job boards', '其他求職網站', 'JobsDB\nIndeed')}
+            <div className="md:col-span-2">
+              {area(
+                'companySites',
+                'Employers whose careers sites to check',
+                '要查看官網職位的公司',
+                'Company A\nCompany B',
+                isZh ? '你的 AI 會使用其官網的職位搜尋（不少使用 Workday 或 SuccessFactors）。' : 'Your AI uses each careers site\'s own search (many run on Workday or SuccessFactors).'
+              )}
+            </div>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            {isZh
+              ? '巡檢會逐個來源記錄查看了多少個職位、多少個合資格；未能檢查的來源會列為 Not Checked。這裡的設定會隨你的 Google Sheet 一併同步。'
+              : 'The patrol records how many jobs it looked at and how many qualified for each source; anything it could not check is listed as Not Checked. These settings sync with your Google Sheet.'}
+          </p>
+        </div>
+      </section>
+      )}
+      {tab === 'score' && (
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-lg">
+          <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold text-slate-900">
+            <Gauge className="h-3.5 w-3.5 text-indigo-600" />
+            {isZh ? 'To Apply 評分準則（1–5）' : 'To Apply score (1-5)'}
+          </h3>
+          <p className="mb-3 text-[11px] text-slate-500">
+            {isZh
+              ? '你的 AI 巡檢及「應否申請？」評估都會按這個準則給每個職位打 1–5 分，並寫一句理由。留空則使用預設文字。'
+              : 'Your AI patrol and the "Should I apply?" evaluation give each job a 1-5 score on this scale, with one sentence why. Blank levels use the default wording.'}
+          </p>
+          <div className="space-y-2">
+            {[5, 4, 3, 2, 1].map((n) => (
+              <label key={n} className="flex items-start gap-2 text-xs text-slate-700">
+                <span className="mt-2 w-5 shrink-0 text-center font-semibold text-indigo-700">{n}</span>
+                <input
+                  type="text"
+                  value={rubric.levels[n - 1]}
+                  placeholder={defaultLevels[n - 1]}
+                  onChange={(e) => {
+                    const levels = [...rubric.levels];
+                    levels[n - 1] = e.target.value;
+                    setRubric({ ...rubric, levels });
+                  }}
+                  onBlur={() => commitRubric()}
+                  className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </label>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <label className="block text-xs font-medium text-slate-700">
+              {isZh ? '薪酬或年假未知時最高' : 'Highest score while pay or leave is unknown'}
+              <select
+                value={rubric.unknownPayMax === null ? '' : String(rubric.unknownPayMax)}
+                onChange={(e) => {
+                  const next = { ...rubric, unknownPayMax: e.target.value === '' ? null : Number(e.target.value) };
+                  setRubric(next);
+                  commitRubric(next);
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="">{isZh ? '不設上限' : 'No cap'}</option>
+                {[4, 3, 2].map((n) => (
+                  <option key={n} value={n}>{isZh ? `${n} 分` : n}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-slate-700">
+              {isZh ? '多少分或以上才建議申請' : 'Recommend applying from'}
+              <select
+                value={rubric.recommendFrom}
+                onChange={(e) => {
+                  const next = { ...rubric, recommendFrom: Number(e.target.value) };
+                  setRubric(next);
+                  commitRubric(next);
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                {[5, 4, 3].map((n) => (
+                  <option key={n} value={n}>{isZh ? `${n} 分` : n}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+      )}
+      {tab === 'ai' && (
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <Bot className="h-4 w-4 text-indigo-600" />
+          {isZh ? '選擇你的 AI' : 'Choose your AI'}
+        </h2>
+        <AiSettingsPanel isZh={isZh} onChange={setAi} />
+      </section>
+      )}
     </div>
   );
 };

@@ -23,6 +23,19 @@ import { resolveDuplicate } from '../../components/duplicateFlow';
 import { openApplication } from './ApplicationDetail';
 import { APPLICATION_MERGE_KEYS, findApplicationDuplicate } from '../../lib/duplicates/duplicates';
 
+/** Set before navigating here to open the list filtered to one status (e.g. from Home). */
+export const APPS_STATUS_FILTER_KEY = 'career_os_apps_status_filter';
+
+function takeStatusFilter(): string {
+  try {
+    const v = sessionStorage.getItem(APPS_STATUS_FILTER_KEY) ?? '';
+    sessionStorage.removeItem(APPS_STATUS_FILTER_KEY);
+    return v;
+  } catch {
+    return '';
+  }
+}
+
 export const ApplicationsPage: React.FC = () => {
   const {
     t,
@@ -42,6 +55,7 @@ export const ApplicationsPage: React.FC = () => {
   const sel = useSelection();
 
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState(takeStatusFilter);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -79,14 +93,15 @@ export const ApplicationsPage: React.FC = () => {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return activeApplications;
-    return activeApplications.filter(
+    const base = statusFilter ? activeApplications.filter((a) => a.status === statusFilter) : activeApplications;
+    if (!q) return base;
+    return base.filter(
       (a) =>
         a.company.toLowerCase().includes(q) ||
         a.jobTitle.toLowerCase().includes(q) ||
         a.id.toLowerCase().includes(q)
     );
-  }, [activeApplications, query]);
+  }, [activeApplications, query, statusFilter]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -216,6 +231,15 @@ export const ApplicationsPage: React.FC = () => {
       </div>
       <SelectButton isZh={isZh} active={sel.selecting} onClick={sel.selecting ? sel.stop : sel.start} />
       </div>
+      {statusFilter && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-slate-500">{isZh ? '只顯示：' : 'Showing only:'}</span>
+          <button type="button" onClick={() => setStatusFilter('')} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 font-medium text-indigo-700 hover:bg-indigo-100">
+            {label(statusFilter, isZh)} <span aria-hidden>×</span>
+            <span className="sr-only">{isZh ? '清除篩選' : 'Clear filter'}</span>
+          </button>
+        </div>
+      )}
 
       {showForm && (
         <form
