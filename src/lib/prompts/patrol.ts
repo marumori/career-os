@@ -212,6 +212,7 @@ ${rubric.unknownPayMax !== null ? `- 薪酬或年假未知時最高 ${rubric.unk
 1) 求職郵件（收件匣及 Sent）：${or(sources.emailAccounts, '<填寫你的求職電郵帳戶 / add your job-search email accounts>')}。搜尋公司名${sources.companiesToWatch.trim() ? `（${sources.companiesToWatch.trim()}）` : ''}、interview、application、unfortunately、regret、invitation、recruiter 名等求職關鍵字；核對近14日已傳送 CV 的收件人、公司、職位、日期及退信狀態。
 2) 訊息：${or(sources.chatSources, '（未設定，略過 / not set, skip）')}${sources.recruiterNames.trim() ? `：只搜尋已知 recruiter/公司對話（${sources.recruiterNames.trim()}），只讀取求職相關訊息。` : '。'}
 3) 求職平台：${or(sources.portals, 'LinkedIn Jobs Tracker (Applied/Interview)')}。
+4) 平台通知郵件（毋須登入平台，亦適用於無法登入 LinkedIn 的排程 AI）：在同一郵箱搜尋 LinkedIn（寄件人含 linkedin.com，例如 jobs-noreply、messages-noreply、inmail-hit-reply）及其他求職網站的通知，讀取「申請已遞交／已被查看／狀態更新」、recruiter 訊息或 InMail 提醒，按公司及職位配對 Tracker；不能確定是哪個申請就把 Matched ID 留空，交由使用者確認。通知只有摘要時照摘要記錄，不猜測全文。
 ${loginShort}
 
 【職位搜尋及 ATS 評估】

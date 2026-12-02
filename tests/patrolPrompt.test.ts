@@ -80,3 +80,11 @@ describe('patrol prompt sources', () => {
     expect(prompt.indexOf('【跟進節奏】')).toBeLessThan(prompt.indexOf('【巡檢紀錄】'));
   });
 });
+
+describe('patrol prompt notification emails', () => {
+  it('reads LinkedIn and job-site notification emails without logging in', () => {
+    const prompt = build();
+    expect(prompt).toContain('平台通知郵件');
+    expect(prompt).toContain('linkedin.com');
+  });
+});

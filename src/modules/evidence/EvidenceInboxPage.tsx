@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BellRing, CheckCircle2, ChevronDown, ClipboardPaste, RefreshCw, Sparkles, Trash2, Undo2, Wand2, X } from 'lucide-react';
-import { useWorkspace } from '../../hooks/useWorkspace';
+import { SHARED_TEXT_KEY, useWorkspace } from '../../hooks/useWorkspace';
 import { label } from '../../lib/i18n/labels';
 import { toast } from '../../components/Feedback';
 import { resolveDuplicate } from '../../components/duplicateFlow';
@@ -44,6 +44,39 @@ export const EvidenceInboxPage: React.FC = () => {
   const [autoApply, setAutoApply] = useState(readAutoApplyUpdates);
   const [text, setText] = useState('');
   const [draft, setDraft] = useState<ExtractedUpdate | null>(null);
+  const [pasteFailed, setPasteFailed] = useState(false);
+
+  // A message shared from another app (Android share sheet) lands in the box, unsaved.
+  useEffect(() => {
+    const take = () => {
+      try {
+        const shared = sessionStorage.getItem(SHARED_TEXT_KEY);
+        if (shared) {
+          sessionStorage.removeItem(SHARED_TEXT_KEY);
+          setText(shared);
+          setDraft(null);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    take();
+    window.addEventListener('career-os:shared-text', take);
+    return () => window.removeEventListener('career-os:shared-text', take);
+  }, []);
+
+  const pasteFromClipboard = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) {
+        setText(clip);
+        setDraft(null);
+      }
+      setPasteFailed(false);
+    } catch {
+      setPasteFailed(true);
+    }
+  };
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
@@ -218,6 +251,16 @@ export const EvidenceInboxPage: React.FC = () => {
             {aiReady ? <Sparkles className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
             {reading ? L('Reading…', '讀取中…') : L('Read it', '讀取')}
           </button>
+          {!text.trim() && typeof navigator !== 'undefined' && 'clipboard' in navigator && (
+            <button
+              type="button"
+              onClick={() => void pasteFromClipboard()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              {L('Paste copied message', '貼上已複製的訊息')}
+            </button>
+          )}
           {!draft && (
             <button
               type="button"
@@ -230,6 +273,7 @@ export const EvidenceInboxPage: React.FC = () => {
             </button>
           )}
           {readError && <span className="text-xs text-rose-600">{readError}</span>}
+          {pasteFailed && <span className="text-xs text-slate-500">{L('Long-press the box and choose Paste instead.', '請長按輸入框，揀「貼上」。')}</span>}
         </div>
 
         {draft && (
