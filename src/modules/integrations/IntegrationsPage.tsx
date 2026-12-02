@@ -13,6 +13,7 @@ import {
   Table2
 } from 'lucide-react';
 import { ImportTrackerPanel } from './ImportTrackerPanel';
+import { SecurityCard } from './SecurityCard';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { downloadText } from '../../components/CopyButton';
 import { confirmSheet } from '../../components/Feedback';
@@ -72,6 +73,7 @@ export const IntegrationsPage: React.FC = () => {
         </span>
       </div>
 
+      <SecurityCard />
 
       {/* Card 1: Google Account Connection */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
