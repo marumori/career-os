@@ -348,8 +348,8 @@ export const EvidenceInboxPage: React.FC = () => {
               <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
                 {googleConnection.spreadsheetId
                   ? L(
-                      'Once a day, your own ChatGPT or Claude reads your job emails and writes new updates into your Google Sheet. Career OS picks them up when you open it.',
-                      '你自己的 ChatGPT 或 Claude 每日讀一次求職郵件，把新動態寫入你的 Google Sheet。打開 Career OS 時會自動載入。'
+                      'Once a day, your own AI (Gemini by default) reads your job emails in Gmail and writes new updates into your Google Sheet. Career OS picks them up when you open it.',
+                      '你自己的 AI（預設 Gemini）每日讀一次 Gmail 求職郵件，把新動態寫入你的 Google Sheet。打開 Career OS 時會自動載入。'
                     )
                   : L('Connect Google first, so your AI has a Sheet to write updates into. Until then, just paste messages above.', '請先連接 Google，你的 AI 才有地方寫入動態。在此之前，直接在上面貼上訊息即可。')}
               </p>

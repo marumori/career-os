@@ -49,12 +49,29 @@ export const MANUAL_ASSISTANT_URLS: Record<ManualAssistant, string> = {
   other: ''
 };
 
+export const ASSISTANT_NAMES: Record<ManualAssistant, string> = {
+  gemini: 'Gemini',
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  other: ''
+};
+
+/** The name of the AI chat the user pastes into, e.g. "Gemini". Empty for "other". */
+export function assistantName(settings: AiSettings): string {
+  if (settings.provider === 'gemini') return 'Gemini';
+  if (settings.provider === 'openai') return 'ChatGPT';
+  if (settings.provider === 'anthropic') return 'Claude';
+  return ASSISTANT_NAMES[settings.manualAssistant];
+}
+
 const SETTINGS_KEY = 'career_os_v5_ai_settings';
 const API_KEY_KEY = 'career_os_v5_ai_key';
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   provider: 'manual',
-  manualAssistant: 'chatgpt',
+  // Career OS is built on Google (Sign-in, Sheets, Drive, Gmail), so Gemini is the default AI.
+  // People who already picked another assistant keep their choice.
+  manualAssistant: 'gemini',
   model: '',
   rememberKey: false
 };

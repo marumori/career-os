@@ -18,8 +18,8 @@ const PROVIDERS: { id: AiProvider; en: string; zh: string; hintEn: string; hintZ
     id: 'manual',
     en: 'Use my own AI chat (no key)',
     zh: '用我自己的 AI 對話（無需 Key）',
-    hintEn: 'Career OS writes the prompt, you paste it into ChatGPT, Gemini or Claude (or schedule it there). Free and simplest.',
-    hintZh: 'Career OS 幫你寫好 Prompt，你貼到 ChatGPT、Gemini 或 Claude（或在那邊設為排程任務）。免費、最簡單。'
+    hintEn: 'Career OS writes the prompt, you paste it into Gemini (or ChatGPT / Claude) (or schedule it there). Free and simplest.',
+    hintZh: 'Career OS 幫你寫好 Prompt，你貼到 Gemini（或 ChatGPT／Claude）（或在那邊設為排程任務）。免費、最簡單。'
   },
   {
     id: 'gemini',
@@ -45,8 +45,8 @@ const PROVIDERS: { id: AiProvider; en: string; zh: string; hintEn: string; hintZ
 ];
 
 const ASSISTANTS: { id: ManualAssistant; label: string }[] = [
-  { id: 'chatgpt', label: 'ChatGPT' },
   { id: 'gemini', label: 'Gemini' },
+  { id: 'chatgpt', label: 'ChatGPT' },
   { id: 'claude', label: 'Claude' },
   { id: 'other', label: 'Other' }
 ];

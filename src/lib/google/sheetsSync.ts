@@ -644,7 +644,15 @@ export async function readSheetChanges(
     `${SHEETS_API}/${spreadsheetId}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE`
   );
   const [sysV, trackerV, toApplyV, updatesV, interviewsV, historyV, auditV, questionsV] = (res.valueRanges ?? []).map((r) => r.values);
-  const now = new Date().toISOString();
+  // A record edited in the sheet must end up strictly newer than its local copy, or the local
+  // merge (newest wins) keeps the stale one when both land in the same millisecond.
+  const latestLocal = [
+    ...local.applications, ...local.opportunities, ...local.actions,
+    ...(local.interviews ?? []), ...(local.evidenceInbox ?? []), ...(local.questions ?? [])
+  ].reduce((max, x) => Math.max(max, Date.parse(x.updatedAt) || 0), 0);
+  // Only nudge by a moment: a copy stamped far ahead (another device's clock) isn't chased.
+  const nowMs = Date.now();
+  const now = new Date(latestLocal >= nowMs && latestLocal - nowMs < 1000 ? latestLocal + 1 : nowMs).toISOString();
   const today = now.slice(0, 10);
 
   let snap = parseSnapshot(sysV) ?? {};

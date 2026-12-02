@@ -11,6 +11,7 @@ import {
   effectiveModel,
   MANUAL_ASSISTANT_URLS,
   readAiSettings,
+  assistantName,
   runAiPrompt
 } from '../../lib/ai/providers';
 import { deleteCvReview, readCvReviews, saveCvReview, updateCvReview } from '../../lib/storage/cvReviews';
@@ -145,6 +146,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
   };
 
   const assistantUrl = MANUAL_ASSISTANT_URLS[ai.manualAssistant];
+  const chatName = assistantName(ai);
 
   return (
     <div className="space-y-6">
@@ -229,7 +231,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
             ) : null}
             <CopyButton
               text={fullPromptForChat}
-              label={isZh ? '複製問題，貼到 ChatGPT' : 'Copy the question for ChatGPT'}
+              label={isZh ? `複製問題，貼到 ${chatName || '你的 AI'}` : `Copy the question for ${chatName || 'your AI'}`}
               copiedLabel={isZh ? '已複製' : 'Copied'}
             />
             {assistantUrl && (
@@ -255,7 +257,7 @@ export const CvReviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
           {!inApp && (
             <div className="mt-4">
               <label className="block text-xs font-medium text-slate-700">
-                {isZh ? '把 ChatGPT 的回覆貼在這裡保存' : 'Paste ChatGPT\'s answer here to save it'}
+                {isZh ? `把 ${chatName || 'AI'} 的回覆貼在這裡保存` : `Paste ${chatName ? `${chatName}'s` : 'the AI'} answer here to save it`}
                 <textarea
                   value={pasted}
                   onChange={(e) => setPasted(e.target.value)}
