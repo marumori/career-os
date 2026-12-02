@@ -239,7 +239,7 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
               <ul className="space-y-1.5 text-xs text-slate-600">
                 {[
                   isZh ? '本站沒有資料庫，你的 CV 及求職紀錄從不經過我們的伺服器。' : 'No database here. Your CV and records never pass through our server.',
-                  isZh ? '用你自己的 AI（ChatGPT、Gemini 或 Claude）。' : 'You use your own AI (ChatGPT, Gemini or Claude).'
+                  isZh ? '用你自己的 AI，預設 Google Gemini（亦可用 ChatGPT 或 Claude）。' : 'You use your own AI: Google Gemini by default (ChatGPT or Claude also work).'
                 ].map((x) => (
                   <li key={x} className="flex gap-2">
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -328,11 +328,11 @@ export const SetupWizard: React.FC<{ onClose: () => void; onNavigate: (m: Module
           {step === 'ai' && (
             <div className="space-y-3 text-sm text-slate-700">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-                <div className="font-semibold text-emerald-900">{isZh ? '預設：用你平時的 ChatGPT / Claude，免費' : 'Default: use the ChatGPT / Claude app you already have, free'}</div>
+                <div className="font-semibold text-emerald-900">{isZh ? '預設：用你 Google 帳戶的 Gemini，免費' : 'Default: use Gemini with your Google account, free'}</div>
                 <p className="mt-1 text-xs leading-relaxed text-emerald-900/80">
                   {isZh
-                    ? 'Career OS 會幫你準備好問題，你按「複製」再貼到 ChatGPT，然後把答案貼回來。不需要任何設定。'
-                    : 'Career OS writes the question for you. Tap Copy, paste it into ChatGPT, then paste the answer back. Nothing to set up.'}
+                    ? 'Career OS 會幫你準備好問題，你按「複製」再貼到 Gemini，然後把答案貼回來。不需要任何設定。想用 ChatGPT 或 Claude 亦可以，在下面揀。'
+                    : 'Career OS writes the question for you. Tap Copy, paste it into Gemini, then paste the answer back. Nothing to set up. Prefer ChatGPT or Claude? Pick it below.'}
                 </p>
               </div>
               <details className="rounded-xl border border-slate-200 p-3">

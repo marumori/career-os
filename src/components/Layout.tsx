@@ -89,14 +89,14 @@ export const Layout: React.FC<LayoutProps> = ({
   const renderBadge = (id: ModuleId) => {
     if (id === 'evidence' && updatesToReview > 0) {
       return (
-        <span className="ml-auto rounded-full bg-indigo-100 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+        <span className="ml-auto rounded-full bg-indigo-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-indigo-700">
           {updatesToReview}
         </span>
       );
     }
     if (id === 'actions' && overdueActionsCount > 0) {
       return (
-        <span className="ml-auto rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+        <span className="ml-auto rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-rose-700">
           {overdueActionsCount}
         </span>
       );
@@ -107,7 +107,7 @@ export const Layout: React.FC<LayoutProps> = ({
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
       <aside
-        className={`hidden border-r border-slate-200 bg-white transition-all duration-200 md:flex md:flex-col ${
+        className={`hidden border-r border-slate-200 bg-white transition-[width] duration-200 ease-out md:flex md:flex-col ${
           collapsed ? 'w-16' : 'w-64'
         }`}
       >
@@ -148,7 +148,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       type="button"
                       onClick={() => onSelectModule(id)}
                       title={t.modules[id]}
-                      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium transition ${
+                      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium transition-colors ${
                         isActive
                           ? 'bg-indigo-50 text-indigo-700'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -251,7 +251,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </header>
 
-        <main key={activeModule} className="mx-auto w-full max-w-6xl flex-1 animate-[pageIn_.18s_ease-out] px-4 pb-6 pt-4 sm:p-6">
+        <main key={activeModule} className="mx-auto w-full max-w-6xl flex-1 animate-page px-4 pb-6 pt-4 sm:p-6">
           <LocalWorkspaceBanner showNudge={activeModule === 'overview'} />
           {errorMessage && <ErrorBanner message={errorMessage} onRetry={refresh} />}
           {children}
@@ -305,8 +305,8 @@ export const Layout: React.FC<LayoutProps> = ({
       </nav>
 
       {moreOpen && (
-        <div className="fixed inset-0 z-40 flex animate-[fadeIn_.15s_ease-out] flex-col justify-end bg-slate-900/40 md:hidden" onClick={() => setMoreOpen(false)}>
-          <div className="animate-[sheetUp_.22s_ease-out] rounded-t-3xl bg-white p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-40 flex animate-fade flex-col justify-end bg-slate-900/40 md:hidden" onClick={() => setMoreOpen(false)}>
+          <div className="animate-sheet rounded-t-3xl bg-white p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200" />
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">{t.mobileMore}</span>

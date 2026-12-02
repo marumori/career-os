@@ -156,7 +156,7 @@ export const InsightsPage: React.FC = () => {
             className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm hover:border-indigo-300"
           >
             <div className="text-[11px] font-medium text-slate-500">{L(HEAD[h.key][0], HEAD[h.key][1])}</div>
-            <div className="mt-0.5 text-2xl font-bold text-slate-900">{h.rate ? pctText(h.rate) : h.count}</div>
+            <div className="mt-0.5 text-2xl font-bold tabular-nums tracking-tight text-slate-900">{h.rate ? pctText(h.rate) : h.count}</div>
             <div className="text-[10px] text-slate-400">{h.rate ? `${h.rate.num} / ${h.rate.den}` : L(HEAD[h.key][2], HEAD[h.key][3])}</div>
             <SmallNote r={h.rate} />
           </button>

@@ -193,13 +193,13 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
                 key={c.target}
                 type="button"
                 onClick={() => onNavigate(c.target)}
-                className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-indigo-200 hover:shadow"
+                className="rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition-[border-color,box-shadow,transform] duration-200 ease-out hover:border-indigo-200 hover:shadow"
               >
                 <div className="flex items-center gap-2">
                   <span className={`rounded-lg p-1.5 ${c.tone}`}>
                     <Icon className="h-4 w-4" />
                   </span>
-                  <span className="text-2xl font-bold text-slate-900">{c.count}</span>
+                  <span className="text-2xl font-bold tabular-nums tracking-tight text-slate-900">{c.count}</span>
                 </div>
                 <div className="mt-1.5 text-xs font-medium text-slate-800">{c.label}</div>
                 <div className="truncate text-[11px] text-slate-400">{c.hint}</div>
@@ -288,10 +288,10 @@ export const OverviewPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ 
               {L('Open tracker', '打開追蹤表')}
             </button>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 text-center">
+          <div className="grid grid-cols-3 gap-1.5 text-center sm:grid-cols-6">
             {pipeline.map((p, i) => (
               <div key={p.st} className="rounded-lg bg-slate-50 px-1 py-2.5">
-                <div className={`text-lg font-bold ${p.n ? 'text-slate-900' : 'text-slate-300'}`}>{p.n}</div>
+                <div className={`text-lg font-bold tabular-nums ${p.n ? 'text-slate-900' : 'text-slate-300'}`}>{p.n}</div>
                 <div className="truncate text-[11px] text-slate-500">
                   {i > 0 && <span className="mr-0.5 text-slate-300">›</span>}
                   {label(p.st, isZh)}
