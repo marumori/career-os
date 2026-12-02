@@ -38,7 +38,7 @@ const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
 };
 
 export const AiPage: React.FC = () => {
-  const { data, googleConnection, activeAtsKeywords, updateCareerProfile, refresh, sync } = useWorkspace();
+  const { data, googleConnection, activeAtsKeywords, updateCareerProfile, refresh, sync, activeApplications, activeOpportunities, activeContacts } = useWorkspace();
   const lastPatrol = useLastPatrol();
   const isZh = data.settings.language === 'zh-HK';
   const [ai, setAi] = useState<AiSettings>(() => readAiSettings());
@@ -86,9 +86,10 @@ export const AiPage: React.FC = () => {
         atsKeywords: activeAtsKeywords.filter((k) => k.selected).map((k) => k.term),
         assistant,
         statuses: data.settings.applicationStatuses,
-        settings: data.settings
+        settings: data.settings,
+        accountEmail: googleConnection.userEmail
       }),
-    [data.careerProfile, search, rubric, sources, googleConnection.spreadsheetId, activeAtsKeywords, assistant, data.settings]
+    [data.careerProfile, search, rubric, sources, googleConnection.spreadsheetId, googleConnection.userEmail, activeAtsKeywords, assistant, data.settings]
   );
   const tip = SCHEDULE_TIPS[assistant] ?? SCHEDULE_TIPS.other;
   const chatUrl = MANUAL_ASSISTANT_URLS[assistant as keyof typeof MANUAL_ASSISTANT_URLS];
@@ -153,14 +154,79 @@ export const AiPage: React.FC = () => {
         </h2>
         <p className="mb-4 text-xs text-slate-500">
           {isZh
-            ? '由你的 Career OS 設定（目標職位、薪酬門檻、排除條件、ATS 關鍵字、Sheet ID）自動生成。以下個人來源只存在此瀏覽器。'
-            : 'Built from your Career OS settings (target roles, salary gate, exclusions, ATS keywords, Sheet ID). The personal sources below are stored only in this browser.'}
+            ? '由你的 Career OS 設定（目標職位、薪酬門檻、排除條件、ATS 關鍵字、Sheet ID）自動生成。你自己補充嘅來源只存喺呢個瀏覽器。'
+            : 'Built from your Career OS settings (target roles, salary gate, exclusions, ATS keywords, Sheet ID). Anything you add yourself stays in this browser only.'}
         </p>
-        <div className="grid gap-3 md:grid-cols-2">
-          {field('emailAccounts', 'Job-search email accounts', '求職電郵帳戶', 'e.g. Gmail me@gmail.com / Yahoo …')}
+        {(() => {
+          const companies = new Set(
+            [...activeApplications, ...activeOpportunities].map((r) => r.company.trim()).filter(Boolean)
+          );
+          const people = new Set(
+            [
+              ...activeApplications.map((a) => a.agency?.trim() ?? ''),
+              ...activeContacts.map((c) => c.fullName.trim())
+            ].filter(Boolean)
+          );
+          const rows: { label: string; value: string }[] = [
+            {
+              label: isZh ? '郵箱' : 'Mailbox',
+              value: googleConnection.userEmail
+                ? isZh ? `${googleConnection.userEmail}（收件匣及寄件備份）` : `${googleConnection.userEmail} (inbox and sent)`
+                : isZh ? '你登入 Gemini 嘅 Gmail' : 'The Gmail you use in Gemini'
+            },
+            {
+              label: isZh ? '公司及 recruiter' : 'Companies and recruiters',
+              value: isZh
+                ? `每次由你個 Sheet 自動讀取（而家 ${companies.size} 間公司、${people.size} 個 recruiter／獵頭），另外會自己搵新嘅求職寄件人`
+                : `Read from your Sheet on every run (now ${companies.size} companies, ${people.size} recruiters or agencies), plus any new job-related senders it finds`
+            },
+            {
+              label: 'LinkedIn / JobsDB',
+              value: isZh ? '讀佢哋寄去你 Gmail 嘅通知（申請狀態、recruiter 訊息），唔使登入' : 'Reads the notification emails they send to your Gmail, no sign-in needed'
+            },
+            {
+              label: 'WhatsApp',
+              value: isZh ? 'AI 讀唔到，喺 WhatsApp 撳「分享」去 Career OS 就得' : 'AI cannot read it. Share the message to Career OS from WhatsApp'
+            }
+          ];
+          return (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+                <div className="text-xs font-semibold text-emerald-900">{isZh ? '自動掃描範圍（唔使填）' : 'What it scans automatically (nothing to fill in)'}</div>
+                <dl className="mt-2 space-y-1.5">
+                  {rows.map((r) => (
+                    <div key={r.label} className="grid gap-x-3 text-xs sm:grid-cols-[9rem_1fr]">
+                      <dt className="font-medium text-slate-700">{r.label}</dt>
+                      <dd className="text-slate-600">{r.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <details className="rounded-xl border border-slate-200 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700">
+                  {isZh ? '有多過一個郵箱？（例如 Outlook、第二個 Gmail）' : 'More than one mailbox? (e.g. Outlook, a second Gmail)'}
+                </summary>
+                <div className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-600">
+                  <p>
+                    {isZh
+                      ? 'Gemini 只讀到你登入嗰個 Gmail。將其他郵箱設定「自動轉寄」去呢個 Gmail，巡檢就會一齊掃，唔使逐個郵箱設定。只需要做一次：'
+                      : 'Gemini can only read the Gmail you sign in with. Set your other mailboxes to forward to it and the patrol covers them all. One-time setup:'}
+                  </p>
+                  <ul className="list-disc space-y-1 pl-4">
+                    <li>{isZh ? '第二個 Gmail：設定 →「轉寄和 POP/IMAP」→ 新增轉寄地址，填你主要嘅 Gmail。' : 'Second Gmail: Settings → Forwarding and POP/IMAP → Add a forwarding address.'}</li>
+                    <li>{isZh ? 'Outlook / Hotmail：設定 → 郵件 →「轉寄」→ 開啟並填你主要嘅 Gmail。' : 'Outlook / Hotmail: Settings → Mail → Forwarding → turn on and enter your main Gmail.'}</li>
+                    <li>{isZh ? 'Yahoo：免費版已取消自動轉寄，要用 Yahoo Mail Plus，或者喺 Yahoo 手動轉寄重要郵件。' : 'Yahoo: auto-forwarding needs Yahoo Mail Plus; otherwise forward important emails by hand.'}</li>
+                    <li>{isZh ? '公司電郵：好多公司禁止轉寄出外，請先睇公司政策。' : 'Work email: many employers block forwarding outside. Check your policy first.'}</li>
+                  </ul>
+                </div>
+              </details>
+              <details className="rounded-xl border border-slate-200 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700">{isZh ? '自己補充（選填）' : 'Add your own (optional)'}</summary>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {field('emailAccounts', 'Other mailboxes forwarded to this Gmail', '已轉寄到呢個 Gmail 嘅其他郵箱', 'e.g. me@outlook.com, me2@gmail.com')}
           {field('chatSources', 'Chat apps to check (optional)', '要檢查的訊息 App（選填）', 'e.g. WhatsApp Web')}
-          {field('recruiterNames', 'Known recruiters (optional)', '已知 recruiter（選填）', 'e.g. Alex (Agency A), Sam')}
-          {field('companiesToWatch', 'Companies to watch in email (optional)', '郵件內要留意的公司（選填）', 'e.g. Company A, Company B')}
+          {field('recruiterNames', 'Extra recruiters', '額外 recruiter', 'e.g. Alex (Agency A), Sam')}
+          {field('companiesToWatch', 'Extra companies to watch', '額外要留意嘅公司', 'e.g. Company A, Company B')}
           <div className="md:col-span-2">
             {field('portals', 'Job portals to check', '要檢查的求職平台', 'LinkedIn Jobs Tracker; Michael Page applied jobs; …')}
           </div>
@@ -176,6 +242,10 @@ export const AiPage: React.FC = () => {
             </select>
           </label>
         </div>
+              </details>
+            </div>
+          );
+        })()}
         <div className="mt-5 rounded-lg border border-slate-200 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
