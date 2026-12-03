@@ -106,7 +106,7 @@ const AppShell: React.FC = () => {
       case 'cv-review':
         return <CvReviewPage onNavigate={setActiveModule} />;
       case 'ai':
-        return <AiPage />;
+        return <AiPage onNavigate={setActiveModule} />;
       case 'evidence':
         return <EvidenceInboxPage />;
       case 'insights':

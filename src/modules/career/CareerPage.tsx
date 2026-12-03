@@ -22,7 +22,8 @@ import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { DriveFileSummary } from '../../lib/google/driveSync';
 import { EmptyState } from '../../components/StateViews';
-import { splitRoles, suggestJobTitles, toggleRole } from '../../lib/ats/suggestTitles';
+import { AI_TAB_KEY } from '../ai/AiPage';
+import { addRoles, removeRoles, splitRoles, suggestJobTitles, toggleRole } from '../../lib/ats/suggestTitles';
 
 export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ onNavigate }) => {
   const {
@@ -42,7 +43,8 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
     deleteCvVersion,
     updateCareerProfile,
     rescanCvFromDrive,
-    toggleAtsKeyword
+    toggleAtsKeyword,
+    setAllAtsKeywords
   } = useWorkspace();
 
   const isZh = data.settings.language === 'zh-HK';
@@ -146,6 +148,7 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
   const selectedKeywords = activeAtsKeywords.filter((k) => k.selected);
   const suggestedTitles = suggestJobTitles(activeAtsKeywords, 10);
   const targetRoleSet = new Set(splitRoles(data.careerProfile.targetRoles).map((r) => r.toLowerCase()));
+  const pickedCount = suggestedTitles.filter((t) => targetRoleSet.has(t.title.toLowerCase())).length;
 
   return (
     <div className="space-y-6">
@@ -249,7 +252,34 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
         )}
 
         {!rescanningCvId && activeAtsKeywords.length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>
+              {isZh
+                ? `已選 ${selectedKeywords.length} / ${activeAtsKeywords.length}，撳個別關鍵詞可以加減`
+                : `${selectedKeywords.length} of ${activeAtsKeywords.length} selected. Tap a keyword to switch it on or off`}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={selectedKeywords.length === activeAtsKeywords.length}
+                onClick={() => setAllAtsKeywords(true)}
+                className="min-h-[32px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isZh ? '全選' : 'Select all'}
+              </button>
+              <button
+                type="button"
+                disabled={selectedKeywords.length === 0}
+                onClick={() => setAllAtsKeywords(false)}
+                className="min-h-[32px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isZh ? '全部取消' : 'Clear all'}
+              </button>
+            </div>
+          </div>
+        )}
+        {!rescanningCvId && activeAtsKeywords.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
             {activeAtsKeywords.map((kw, index) => (
               <button
                 key={kw.term}
@@ -268,13 +298,21 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
           </div>
         )}
 
+        {!rescanningCvId && activeAtsKeywords.length > 0 && suggestedTitles.length === 0 && (
+          <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500">
+            {isZh
+              ? '揀返至少一個 ATS 關鍵詞，呢度就會顯示建議職位名稱。'
+              : 'Select at least one ATS keyword above to see suggested job titles here.'}
+          </p>
+        )}
+
         {!rescanningCvId && suggestedTitles.length > 0 && (
           <div className="mt-5 border-t border-slate-100 pt-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                   <Briefcase className="h-4 w-4 text-indigo-600" />
-                  {isZh ? `建議職位名稱（${suggestedTitles.length} 個）` : `Suggested job titles (${suggestedTitles.length})`}
+                  {isZh ? `建議職位名稱（已選 ${pickedCount} / ${suggestedTitles.length}）` : `Suggested job titles (${pickedCount} / ${suggestedTitles.length} picked)`}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {isZh
@@ -282,16 +320,24 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                     : 'Matched from the ATS keywords selected above. Tap to add or remove a target role; target roles are what the daily patrol and LinkedIn search for.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const missing = suggestedTitles.map((t) => t.title).filter((t) => !targetRoleSet.has(t.toLowerCase()));
-                  if (missing.length) updateCareerProfile({ targetRoles: [...splitRoles(data.careerProfile.targetRoles), ...missing].join(', ') });
-                }}
-                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
-              >
-                {isZh ? '全部加入目標職位' : 'Add all to target roles'}
-              </button>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  disabled={pickedCount === suggestedTitles.length}
+                  onClick={() => updateCareerProfile({ targetRoles: addRoles(data.careerProfile.targetRoles, suggestedTitles.map((t) => t.title)) })}
+                  className="min-h-[36px] rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isZh ? '全部加入' : 'Add all'}
+                </button>
+                <button
+                  type="button"
+                  disabled={pickedCount === 0}
+                  onClick={() => updateCareerProfile({ targetRoles: removeRoles(data.careerProfile.targetRoles, suggestedTitles.map((t) => t.title)) })}
+                  className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isZh ? '全部取消' : 'Clear all'}
+                </button>
+              </div>
             </div>
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">
               {suggestedTitles.map((t, i) => {
@@ -324,10 +370,26 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                 );
               })}
             </ul>
-            <p className="mt-2 text-[11px] text-slate-500">
-              {isZh ? '而家嘅目標職位：' : 'Current target roles: '}
-              <span className="text-slate-700">{data.careerProfile.targetRoles || (isZh ? '（未設定）' : '(none)')}</span>
-            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>
+                {isZh ? '而家嘅目標職位：' : 'Current target roles: '}
+                <span className="text-slate-700">{data.careerProfile.targetRoles || (isZh ? '（未設定）' : '(none)')}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem(AI_TAB_KEY, 'search');
+                  } catch {
+                    /* ignore */
+                  }
+                  onNavigate('ai');
+                }}
+                className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline"
+              >
+                {isZh ? '去「② 搵職位範圍」睇實際搜尋 →' : 'See what the patrol searches →'}
+              </button>
+            </div>
           </div>
         )}
 

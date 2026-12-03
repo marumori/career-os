@@ -130,6 +130,8 @@ interface WorkspaceContextValue {
   scanCvFileForAts: (file: File) => Promise<{ text: string; keywords: AtsKeyword[]; warning?: string }>;
   rescanCvFromDrive: (cvId: string) => Promise<{ count: number; warning?: string }>;
   toggleAtsKeyword: (term: string) => void;
+  /** Select or unselect every ATS keyword of the Default CV in one go. */
+  setAllAtsKeywords: (selected: boolean) => void;
   recordPatrolLog: (entry: PatrolLogEntry) => Promise<void>;
   createOpportunity: (input: Omit<Opportunity, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
@@ -918,6 +920,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } finally {
         setIsSyncing(false);
       }
+    },
+    setAllAtsKeywords: (selected: boolean) => {
+      safeRun(() => {
+        const next = activeAtsKeywords.map((k) => ({ ...k, selected }));
+        if (primaryCv) {
+          localWorkspace.updateCvVersion(primaryCv.id, {
+            atsKeywords: next,
+            extractedKeywords: next.map((k) => k.term)
+          });
+        }
+        syncProfileFromKeywords(next);
+      });
     },
     toggleAtsKeyword: (term: string) => {
       safeRun(() => {

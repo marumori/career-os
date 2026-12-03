@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractTop20AtsKeywords, canonicalAtsTerm } from '../src/lib/ats/atsEngine';
-import { splitRoles, suggestJobTitles, toggleRole } from '../src/lib/ats/suggestTitles';
+import { addRoles, removeRoles, splitRoles, suggestJobTitles, toggleRole } from '../src/lib/ats/suggestTitles';
 
 const CV = `Technology Risk & Information Security professional. TPRM and outsourcing, vendor risk reviews,
 operational resilience and BCM, BIA, HKMA OR-2, TM-G-1, C-RAF 2.0, ISO 27001, SOC 2, RCSA, RSA Archer, KRI reporting.
@@ -31,5 +31,14 @@ describe('suggested job titles', () => {
     expect(toggleRole('IT Risk Manager', 'Vendor Risk Manager')).toBe('IT Risk Manager, Vendor Risk Manager');
     expect(toggleRole('IT Risk Manager, vendor risk manager', 'Vendor Risk Manager')).toBe('IT Risk Manager');
     expect(splitRoles(' a ，b,, ')).toEqual(['a', 'b']);
+  });
+});
+
+describe('add and clear all suggested titles', () => {
+  it('adds only missing titles and keeps the user own roles', () => {
+    expect(addRoles('My Own Role, IT Risk Manager', ['it risk manager', 'Vendor Risk Manager'])).toBe('My Own Role, IT Risk Manager, Vendor Risk Manager');
+  });
+  it('clears only the suggested titles', () => {
+    expect(removeRoles('My Own Role, IT Risk Manager, Vendor Risk Manager', ['IT Risk Manager', 'vendor risk manager'])).toBe('My Own Role');
   });
 });
