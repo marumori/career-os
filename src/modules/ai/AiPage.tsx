@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, CalendarClock, Gauge, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, Bot, CalendarClock, Gauge, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CopyButton } from '../../components/CopyButton';
 import { AiSettingsPanel } from './AiSettingsPanel';
@@ -12,10 +12,11 @@ import {
   presetForLocation,
   readPatrolSources,
   savePatrolSources,
-  splitList
+  splitList,
+  splitSearches
 } from '../../lib/prompts/patrol';
 import { DEFAULT_PATROL_SEARCH } from '../../lib/storage/localWorkspace';
-import { PatrolSearchConfig, ScoringRubric } from '../../types';
+import { ModuleId, PatrolSearchConfig, ScoringRubric } from '../../types';
 import { DEFAULT_LEVELS_EN, DEFAULT_RUBRIC } from '../../lib/scoring/rubric';
 
 const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
@@ -37,13 +38,25 @@ const SCHEDULE_TIPS: Record<string, { en: string; zh: string }> = {
   }
 };
 
-export const AiPage: React.FC = () => {
+/** Other pages can open a specific tab here, e.g. the Career page opens ② Where to look. */
+export const AI_TAB_KEY = 'career_os_ai_tab';
+
+export const AiPage: React.FC<{ onNavigate?: (m: ModuleId) => void }> = ({ onNavigate }) => {
   const { data, googleConnection, activeAtsKeywords, updateCareerProfile, refresh, sync, activeApplications, activeOpportunities, activeContacts } = useWorkspace();
   const lastPatrol = useLastPatrol();
   const isZh = data.settings.language === 'zh-HK';
   const [ai, setAi] = useState<AiSettings>(() => readAiSettings());
   const [sources, setSources] = useState<PatrolPersonalSources>(() => readPatrolSources());
-  const [tab, setTab] = useState<'setup' | 'search' | 'score' | 'ai'>('setup');
+  const [tab, setTab] = useState<'setup' | 'search' | 'score' | 'ai'>(() => {
+    try {
+      const t = sessionStorage.getItem(AI_TAB_KEY);
+      sessionStorage.removeItem(AI_TAB_KEY);
+      if (t === 'search' || t === 'score' || t === 'ai') return t;
+    } catch {
+      /* ignore */
+    }
+    return 'setup';
+  });
 
   // Where to look is part of the profile (synced across devices); saved when a field loses focus.
   const savedSearch: PatrolSearchConfig = { ...DEFAULT_PATROL_SEARCH, ...(data.careerProfile.patrolSearch ?? {}) };
@@ -456,16 +469,86 @@ export const AiPage: React.FC = () => {
             )}
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="md:col-span-2">
-              {area(
-                'keywordGroups',
-                'Searches to run (one per line)',
-                '要搜尋的關鍵字（每行一組）',
-                suggestedSearches.join('\n') || '"product manager"\n"product owner" OR "product lead"',
-                isZh
-                  ? `留空則使用目標職位。每組會在 LinkedIn 及以下網站各搜尋一次。`
-                  : 'Leave blank to use your target roles. Each line is searched once on LinkedIn and the sites below.'
-              )}
+            <div className="md:col-span-2 space-y-2">
+              {(() => {
+                const own = splitSearches(search.keywordGroups);
+                const active = own.length ? own : suggestedSearches;
+                return (
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-indigo-900">
+                        {isZh ? `巡檢會搜尋呢 ${active.length} 組` : `The patrol searches these ${active.length}`}
+                        <span className="ml-1.5 font-normal text-indigo-700">
+                          {own.length
+                            ? isZh ? '（你自己填嘅搜尋字）' : '(your own searches)'
+                            : isZh ? '（來自 Career 頁嘅目標職位）' : '(from your target roles on the Career page)'}
+                        </span>
+                      </div>
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('career')}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                        >
+                          {isZh ? '去 Career 頁揀職位' : 'Pick roles on the Career page'}
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    {active.length ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {active.map((q) => (
+                          <span key={q} className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] text-indigo-800">
+                            {q}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-amber-800">
+                        {isZh ? '未有目標職位。去 Career 頁撳建議職位名稱就會出現喺度。' : 'No target roles yet. Pick suggested job titles on the Career page and they show up here.'}
+                      </p>
+                    )}
+                    {own.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = { ...search, keywordGroups: '' };
+                          setSearch(next);
+                          commitSearch(next);
+                        }}
+                        className="mt-2 text-[11px] font-medium text-indigo-700 underline"
+                      >
+                        {isZh ? '清除自己填嘅，改返用目標職位' : 'Clear mine and use my target roles again'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+              <details open={splitSearches(search.keywordGroups).length > 0} className="rounded-lg border border-slate-200 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700">
+                  {isZh ? '進階：自己改搜尋字' : 'Advanced: write your own searches'}
+                </summary>
+                <div className="mt-2">
+                  {!splitSearches(search.keywordGroups).length && suggestedSearches.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch({ ...search, keywordGroups: suggestedSearches.join('\n') })}
+                      className="mb-2 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                    >
+                      {isZh ? '由目標職位填入，再自己改' : 'Start from my target roles'}
+                    </button>
+                  )}
+                  {area(
+                    'keywordGroups',
+                    'Searches to run (one per line)',
+                    '要搜尋的關鍵字（每行一組）',
+                    suggestedSearches.join('\n') || '"product manager"\n"product owner" OR "product lead"',
+                    isZh
+                      ? '有填嘅話會取代目標職位；留空就用目標職位。每組會喺 LinkedIn 及以下網站各搜一次。'
+                      : 'Anything here replaces your target roles; leave it blank to use them. Each line is searched once on LinkedIn and the sites below.'
+                  )}
+                </div>
+              </details>
             </div>
             <label className="block text-xs font-medium text-slate-700">
               {isZh ? '每組最少查看多少個結果' : 'Results to look at per search, at least'}

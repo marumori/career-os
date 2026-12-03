@@ -93,3 +93,18 @@ export function toggleRole(roles: string | undefined, title: string): string {
   const has = list.some((r) => r.toLowerCase() === title.toLowerCase());
   return (has ? list.filter((r) => r.toLowerCase() !== title.toLowerCase()) : [...list, title]).join(', ');
 }
+
+/** Adds titles that are not there yet, keeping the user's own roles and their order. */
+export function addRoles(roles: string | undefined, titles: string[]): string {
+  const list = splitRoles(roles);
+  const have = new Set(list.map((r) => r.toLowerCase()));
+  return [...list, ...titles.filter((t) => !have.has(t.toLowerCase()))].join(', ');
+}
+
+/** Removes only the given titles; roles the user typed themselves stay. */
+export function removeRoles(roles: string | undefined, titles: string[]): string {
+  const drop = new Set(titles.map((t) => t.toLowerCase()));
+  return splitRoles(roles)
+    .filter((r) => !drop.has(r.toLowerCase()))
+    .join(', ');
+}
