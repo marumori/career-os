@@ -103,7 +103,7 @@ export function splitSearches(v: string | undefined): string[] {
 export function effectiveSearches(profile: CareerProfile): string[] {
   const own = splitSearches(profile.patrolSearch?.keywordGroups);
   if (own.length) return own;
-  return splitList(profile.targetRoles).slice(0, 6).map((r) => `"${r.replace(/"/g, '')}"`);
+  return splitList(profile.targetRoles).slice(0, 10).map((r) => `"${r.replace(/"/g, '')}"`);
 }
 
 /** LinkedIn's f_TPR value for "posted in the last N days". */

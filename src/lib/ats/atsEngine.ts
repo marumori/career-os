@@ -80,6 +80,17 @@ const GENERAL_ATS_TERMS: CuratedTerm[] = [
 
 const ALL_CURATED_TERMS: CuratedTerm[] = [...CURATED_ATS_TERMS, ...GENERAL_ATS_TERMS];
 
+/**
+ * The curated term a shown keyword belongs to. Keywords are shown the way the CV
+ * writes them (e.g. "TPRM"), so this maps an alias back to its term
+ * ("Third-Party Risk Management"). Unknown words come back unchanged.
+ */
+export function canonicalAtsTerm(shown: string): string {
+  const s = shown.trim().toLowerCase();
+  const hit = ALL_CURATED_TERMS.find((t) => t.term.toLowerCase() === s || t.aliases.includes(s));
+  return hit ? hit.term : shown.trim();
+}
+
 /** User-defined terms (comma or newline separated) become curated terms for this user. */
 export function parseCustomAtsTerms(input: string | undefined): CuratedTerm[] {
   return (input ?? '')
