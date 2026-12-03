@@ -41,6 +41,7 @@ import {
   extractTextFromCvFile,
   extractTop20AtsKeywords
 } from '../lib/ats/atsEngine';
+import { suggestJobTitles } from '../lib/ats/suggestTitles';
 import {
   connectGoogleAccount,
   disconnectGoogleAccount,
@@ -641,10 +642,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [activeActions]);
 
   const syncProfileFromKeywords = useCallback((keywords: AtsKeyword[], cvText?: string) => {
-    const topSelected = keywords
-      .filter((k) => k.selected)
-      .slice(0, 3)
-      .map((k) => k.term)
+    // Empty target roles start from the top suggested job titles, not raw keywords.
+    const topSelected = suggestJobTitles(keywords, 5)
+      .map((t) => t.title)
       .join(', ');
     // Target roles are the user's own words: only fill them in when empty, never overwrite.
     const current = localWorkspace.loadAll().careerProfile.targetRoles?.trim();

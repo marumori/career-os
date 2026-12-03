@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, CalendarClock, Gauge, Search, ShieldCheck } from 'lucide-react';
+import { Bot, CalendarClock, Gauge, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CopyButton } from '../../components/CopyButton';
 import { AiSettingsPanel } from './AiSettingsPanel';
@@ -95,6 +95,51 @@ export const AiPage: React.FC = () => {
   const tip = SCHEDULE_TIPS[assistant] ?? SCHEDULE_TIPS.other;
   const chatUrl = MANUAL_ASSISTANT_URLS[assistant as keyof typeof MANUAL_ASSISTANT_URLS];
 
+  // How far back the patrol looks. Stored with the other patrol gates so it syncs.
+  const maxDays = data.careerProfile.patrolGates.maxDaysPosted || 14;
+  const setMaxDays = (days: number) => {
+    if (days !== maxDays) updateCareerProfile({ patrolGates: { ...data.careerProfile.patrolGates, maxDaysPosted: days } });
+  };
+  const [handedOff, setHandedOff] = useState(false);
+  // One click for beginners: copy the prompt, then open Gemini in a new tab.
+  const copyAndOpen = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    try {
+      localStorage.setItem('career_os_v5_patrol_copied', new Date().toISOString());
+    } catch {
+      /* ignore */
+    }
+    if (chatUrl) window.open(chatUrl, '_blank', 'noopener,noreferrer');
+    setHandedOff(true);
+  };
+  const daysPicker = (
+    <label className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+      {isZh ? '只搵最近' : 'Find jobs posted in the last'}
+      <select
+        value={maxDays}
+        onChange={(e) => setMaxDays(Number(e.target.value))}
+        className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+        aria-label={isZh ? '刊登日數' : 'Days since posted'}
+      >
+        {[...new Set([1, 3, 7, 14, 30, maxDays])].sort((a, b) => a - b).map((d) => (
+          <option key={d} value={d}>
+            {isZh ? `${d} 日` : d === 1 ? '1 day' : `${d} days`}
+          </option>
+        ))}
+      </select>
+      {isZh ? '內刊登嘅職位' : ''}
+    </label>
+  );
+
   const field = (k: Exclude<keyof PatrolPersonalSources, 'loginBehaviour'>, en: string, zh: string, ph: string) => (
     <label className="block text-xs font-medium text-slate-700">
       {isZh ? zh : en}
@@ -174,6 +219,7 @@ export const AiPage: React.FC = () => {
             ? '由你的 Career OS 設定（目標職位、薪酬門檻、排除條件、ATS 關鍵字、Sheet ID）自動生成。你自己補充嘅來源只存喺呢個瀏覽器。'
             : 'Built from your Career OS settings (target roles, salary gate, exclusions, ATS keywords, Sheet ID). Anything you add yourself stays in this browser only.'}
         </p>
+        <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">{daysPicker}</div>
         {!googleConnection.spreadsheetId && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             {isZh ? '連接 Google 後，你的 Sheet ID 會自動加入 Prompt，AI 才能更新你的 Tracker。' : 'Connect Google so your Sheet ID is added to the prompt and your AI can update your tracker.'}
@@ -215,24 +261,51 @@ export const AiPage: React.FC = () => {
               </>
             );
           }
+          const oneClick = (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={copyAndOpen}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              >
+                <Sparkles className="h-4 w-4" />
+                {isZh ? '一撳設定：複製並打開 Gemini' : 'Set up in Gemini (copies and opens it)'}
+              </button>
+              {handedOff && (
+                <span className="text-xs font-medium text-emerald-700">
+                  {isZh ? '已複製 ✓ Gemini 已喺新分頁打開' : 'Copied ✓ Gemini opened in a new tab'}
+                </span>
+              )}
+            </div>
+          );
           const steps: { title: string; body: string; action?: React.ReactNode }[] = [
             {
-              title: isZh ? '複製巡檢 Prompt' : 'Copy the patrol prompt',
-              body: isZh ? '入面已經有你嘅 Sheet 連結、搜尋條件同評分準則。' : 'It already has your Sheet link, search settings and scoring.',
-              action: copyBtn
+              title: isZh ? '撳下面個掣' : 'Tap the button below',
+              body: isZh
+                ? 'Career OS 會幫你複製好巡檢指示（已包括你嘅 CV 關鍵字、目標職位、Sheet 連結），再喺新分頁打開 Gemini。你唔使自己寫任何嘢。'
+                : 'Career OS copies your patrol instructions (your CV keywords, target roles and Sheet link are already in them) and opens Gemini in a new tab. You do not need to write anything.',
+              action: (
+                <>
+                  {oneClick}
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                    {isZh ? '或者分開做：' : 'Or do it separately:'}
+                    {copyBtn}
+                    {openLink}
+                  </div>
+                </>
+              )
             },
             {
-              title: isZh ? '打開 Gemini，開啟 Gmail 同 Google Drive' : 'Open Gemini and turn on Gmail and Google Drive',
+              title: isZh ? '第一次用：喺 Gemini 開啟 Gmail 同 Google Drive' : 'First time only: turn on Gmail and Google Drive in Gemini',
               body: isZh
-                ? '用你連接 Career OS 嘅同一個 Google 帳戶。喺 Gemini 設定 →「應用程式」開啟 Gmail 同 Google Drive（Workspace），佢先讀到郵件、寫到你個 Sheet。'
-                : 'Use the same Google account as Career OS. In Gemini settings → Apps, turn on Gmail and Google Drive (Workspace) so it can read mail and write your Sheet.',
-              action: openLink
+                ? '用你連接 Career OS 嘅同一個 Google 帳戶登入 Gemini。撳左下角「設定」→「應用程式」，開啟 Gmail 同 Google Drive（Google Workspace）。咁 Gemini 先可以讀求職郵件同寫入你個 Sheet。'
+                : 'Sign in to Gemini with the same Google account you use for Career OS. Click Settings (bottom left) → Apps, and turn on Gmail and Google Drive (Google Workspace). This lets Gemini read job emails and write to your Sheet.'
             },
             {
-              title: isZh ? '貼上 Prompt，試跑一次' : 'Paste the prompt and run it once',
+              title: isZh ? '貼上，然後送出' : 'Paste, then send',
               body: isZh
-                ? '送出之後 Gemini 會即刻巡檢一次，完成後喺 Sheet 嘅「Patrol Log」寫低結果。'
-                : 'Gemini runs the patrol once and writes the result to the Patrol Log tab of your Sheet.'
+                ? '撳一下 Gemini 嘅輸入框，電腦按 Ctrl+V（Mac 按 ⌘+V），手機就長按 →「貼上」，再撳送出。Gemini 會即刻搵一次工，完成後喺 Sheet 嘅「Patrol Log」寫低結果，大約要幾分鐘。'
+                : 'Click the Gemini message box and press Ctrl+V (⌘+V on a Mac), or long-press → Paste on a phone, then send. Gemini searches once straight away and writes the result to the Patrol Log tab of your Sheet. It takes a few minutes.'
             },
             {
               title: isZh ? '設定每日自動執行' : 'Make it run every day',

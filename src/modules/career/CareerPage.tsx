@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Briefcase,
+  Check,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -20,6 +22,7 @@ import { ModuleId } from '../../types';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { DriveFileSummary } from '../../lib/google/driveSync';
 import { EmptyState } from '../../components/StateViews';
+import { splitRoles, suggestJobTitles, toggleRole } from '../../lib/ats/suggestTitles';
 
 export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ onNavigate }) => {
   const {
@@ -141,6 +144,8 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
   };
 
   const selectedKeywords = activeAtsKeywords.filter((k) => k.selected);
+  const suggestedTitles = suggestJobTitles(activeAtsKeywords, 10);
+  const targetRoleSet = new Set(splitRoles(data.careerProfile.targetRoles).map((r) => r.toLowerCase()));
 
   return (
     <div className="space-y-6">
@@ -260,6 +265,69 @@ export const CareerPage: React.FC<{ onNavigate: (m: ModuleId) => void }> = ({ on
                 <span>{kw.term}</span>
               </button>
             ))}
+          </div>
+        )}
+
+        {!rescanningCvId && suggestedTitles.length > 0 && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <Briefcase className="h-4 w-4 text-indigo-600" />
+                  {isZh ? `建議職位名稱（${suggestedTitles.length} 個）` : `Suggested job titles (${suggestedTitles.length})`}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {isZh
+                    ? '由上面已選嘅 ATS 關鍵詞配對出嚟。撳一下加入或移除「目標職位」；目標職位會直接用作每日巡檢同 LinkedIn 嘅搜尋字。'
+                    : 'Matched from the ATS keywords selected above. Tap to add or remove a target role; target roles are what the daily patrol and LinkedIn search for.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const missing = suggestedTitles.map((t) => t.title).filter((t) => !targetRoleSet.has(t.toLowerCase()));
+                  if (missing.length) updateCareerProfile({ targetRoles: [...splitRoles(data.careerProfile.targetRoles), ...missing].join(', ') });
+                }}
+                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+              >
+                {isZh ? '全部加入目標職位' : 'Add all to target roles'}
+              </button>
+            </div>
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {suggestedTitles.map((t, i) => {
+                const on = targetRoleSet.has(t.title.toLowerCase());
+                return (
+                  <li key={t.title}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => updateCareerProfile({ targetRoles: toggleRole(data.careerProfile.targetRoles, t.title) })}
+                      className={`flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left transition ${
+                        on ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300'}`}>
+                        {on && <Check className="h-3 w-3" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-slate-900">
+                          <span className="mr-1 font-mono text-[10px] text-slate-400">#{i + 1}</span>
+                          {t.title}
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          {isZh ? '關聯關鍵詞：' : 'From: '}
+                          {t.keywords.slice(0, 4).join(' · ')}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-[11px] text-slate-500">
+              {isZh ? '而家嘅目標職位：' : 'Current target roles: '}
+              <span className="text-slate-700">{data.careerProfile.targetRoles || (isZh ? '（未設定）' : '(none)')}</span>
+            </p>
           </div>
         )}
 
